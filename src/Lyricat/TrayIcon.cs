@@ -7,6 +7,8 @@ public sealed class TrayIcon : IDisposable
     readonly Forms.NotifyIcon _icon;
     readonly Forms.ToolStripMenuItem _share;
 
+    Action? _balloonAction;
+
     public event Action? Open;
     public event Action? ToggleShare;
     public event Action? Quit;
@@ -31,7 +33,7 @@ public sealed class TrayIcon : IDisposable
             Visible = true,
         };
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open?.Invoke(); };
-        _icon.BalloonTipClicked += (_, _) => Open?.Invoke();
+        _icon.BalloonTipClicked += (_, _) => (_balloonAction ?? Open)?.Invoke();
     }
 
     public void SetSharing(string state, bool on, bool busy)
@@ -41,7 +43,11 @@ public sealed class TrayIcon : IDisposable
         _share.Enabled = !busy;
     }
 
-    public void Tell(string title, string text) => _icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.None);
+    public void Tell(string title, string text, Action? onClick = null)
+    {
+        _balloonAction = onClick;
+        _icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.None);
+    }
 
     public void Dispose()
     {

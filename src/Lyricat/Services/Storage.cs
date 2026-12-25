@@ -60,6 +60,7 @@ public sealed class Settings
     [JsonPropertyName("stop_on_rate_limit")] public bool StopOnRateLimit { get; set; } = true;
     [JsonPropertyName("lyrics_offset")] public double LyricsOffset { get; set; } = 0.3;
     [JsonPropertyName("check_updates")] public bool CheckUpdates { get; set; } = true;
+    [JsonPropertyName("skipped_version")] public string SkippedVersion { get; set; } = "";
     [JsonPropertyName("join_lines")] public bool JoinFastLines { get; set; }
     [JsonPropertyName("join_separator")] public string JoinSeparator { get; set; } = "-";
     [JsonPropertyName("mascot")] public string Mascot { get; set; } = Mascots.Dracani;
@@ -109,7 +110,7 @@ public sealed class Settings
         LyricsOffset = Math.Round(Math.Clamp(LyricsOffset, -3, 3), 1);
         MaxDanceBpm = Math.Round(Math.Clamp(MaxDanceBpm, MinDanceBpm, MaxDanceBpmLimit) / 5) * 5;
         StatusFormat = string.IsNullOrWhiteSpace(StatusFormat) ? "{line}" : StatusFormat;
-        Emoji ??= ""; NoLyricsText ??= ""; PauseText ??= ""; PausedText ??= ""; JoinSeparator ??= "-";
+        Emoji ??= ""; NoLyricsText ??= ""; PauseText ??= ""; PausedText ??= ""; JoinSeparator ??= "-"; SkippedVersion ??= "";
         if (Mascot is not (Mascots.Concept or Mascots.Dracani)) Mascot = Mascots.Dracani;
         return this;
     }

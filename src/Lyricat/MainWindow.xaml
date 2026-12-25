@@ -457,8 +457,8 @@
                             <CheckBox x:Name="CheckUpdates" Style="{StaticResource Switch}" Margin="0,14,0,0"
                                       Checked="Setting_Changed" Unchecked="Setting_Changed">
                                 <StackPanel>
-                                    <TextBlock Text="Check for updates on startup" FontSize="13" FontWeight="SemiBold" />
-                                    <TextBlock Text="Only checks. Nothing installs without your click." FontSize="11" Foreground="{StaticResource Muted}" />
+                                    <TextBlock Text="Check for updates automatically" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="When Lyricat opens and every 6 hours. Nothing installs without your click." FontSize="11" Foreground="{StaticResource Muted}" />
                                 </StackPanel>
                             </CheckBox>
                             <CheckBox x:Name="StartWithWindows" Style="{StaticResource Switch}" Margin="0,14,0,0"

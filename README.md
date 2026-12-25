@@ -40,7 +40,7 @@ Grab one of these from the [latest release](../../releases/latest):
 - **`Lyricat-Setup.exe`** (installer): installs Lyricat for your user only (no admin needed), adds it to the Start menu and can start it with Windows. It shows up in *Installed apps* so you can uninstall it like any other program.
 - **`Lyricat.exe`** (portable): a single file you can keep anywhere and just open. You can still turn on *Start with Windows* in *Settings*.
 
-Both update themselves the same way. Closing the window keeps Lyricat in the tray (next to the clock); right-click its icon and choose *Quit* to close it for real.
+Both update themselves the same way: when a new version is out you get a notification, and if you accept, Lyricat downloads it, closes and opens again just like it was. You can also skip a version. Closing the window keeps Lyricat in the tray (next to the clock); right-click its icon and choose *Quit* to close it for real.
 
 Both files are built by GitHub Actions straight from this code ([see the workflow](.github/workflows/release.yml)), and every release ships their SHA256 checksums so you can verify them.
 
@@ -79,7 +79,7 @@ The first time you turn on **Sharing** (bottom left), your browser opens so you 
 | Lyrics offset | `+0.3 s` | Fixes lyrics running early or late |
 | Show two lines at once | Off | Sends lines in pairs as one status, joined by a separator (`-` by default) |
 | Stop if Discord rate-limits me | On | Stops at the first 429 |
-| Check for updates on startup | On | Only checks; nothing installs without your click |
+| Check for updates automatically | On | When Lyricat opens and every 6 hours; nothing installs without your click |
 | Start with Windows | Off | Opens Lyricat in the tray when you sign in |
 | Start sharing right away | On | When it starts with Windows, it starts sharing on its own |
 | Who peeks over the card | Ninu by Dracani | Ninu by Dracani or Ninu Concept |

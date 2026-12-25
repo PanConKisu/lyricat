@@ -56,7 +56,9 @@ public partial class MainWindow : Window
     bool _loading = true;
     bool _closing;
     bool _quitting;
-    bool _checkedUpdates;
+    bool _updating;
+    string? _announced;
+    readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     readonly TrayIcon _tray = new();
     string? _coverUrl;
 
@@ -119,7 +121,7 @@ public partial class MainWindow : Window
         EnsureLyrics();
         if (!_settings.AcceptedDisclaimer && !SkipDisclaimer) DisclaimerOverlay.Visibility = Visibility.Visible;
         if (!Secrets.HasAll()) ShowMissingGuides();
-        await CheckUpdatesOnceAsync();
+        await StartUpdateChecksAsync();
     }
 
     void EnsureLyrics()
@@ -129,21 +131,42 @@ public partial class MainWindow : Window
         _lyrics = new SpotifyLyrics(Http, Dispatcher, () => hwnd);
     }
 
-    async Task CheckUpdatesOnceAsync()
+    async Task StartUpdateChecksAsync()
     {
-        if (_checkedUpdates || !_settings.CheckUpdates || SkipDisclaimer) return;
-        _checkedUpdates = true;
-        ShowStatus(await Updater.CheckAsync(Http));
+        if (_updateTimer.IsEnabled || SkipDisclaimer) return;
+        _updateTimer.Tick += async (_, _) => await CheckUpdatesQuietlyAsync();
+        _updateTimer.Start();
+        await CheckUpdatesQuietlyAsync();
     }
 
+    async Task CheckUpdatesQuietlyAsync()
+    {
+        if (!_settings.CheckUpdates || _updating) return;
+        ShowStatus(await Updater.CheckAsync(Http));
+        if (_release is not { } release || IsSkipped(release) || release.Tag == _announced) return;
+        _announced = release.Tag;
+        _tray.Tell($"Lyricat {release.Tag} is out!", "Click here to update. Your accounts and settings are kept.",
+            () => _ = InstallUpdateAsync());
+    }
+
+    bool IsSkipped(Release release) => release.Tag == _settings.SkippedVersion;
+
     // Started with Windows: stay in the tray and, if everything is set up, start sharing on our own.
-    public async void StartInTray()
+    // After an update, "share" says whether it was sharing before.
+    public async void StartInTray(bool? share = null)
     {
         if (!_settings.AcceptedDisclaimer || !Secrets.HasAll()) { Show(); return; }
-        EnsureLyrics();
-        if (_settings.ShareOnStartup) ShareToggle_Click(this, new RoutedEventArgs());
-        await CheckUpdatesOnceAsync();
+        if (share ?? _settings.ShareOnStartup) StartSharing();
+        await StartUpdateChecksAsync();
     }
+
+    public void StartSharing()
+    {
+        EnsureLyrics();
+        if (_runTask is not { IsCompleted: false }) ShareToggle_Click(this, new RoutedEventArgs());
+    }
+
+    public void TellUpdated() => _tray.Tell("Lyricat is updated!", $"You're now on v{Updater.Current}.");
 
     public void ShowFromTray()
     {
@@ -1292,7 +1315,7 @@ public partial class MainWindow : Window
     {
         if (status is null) return;
         _release = status.Newer;
-        UpdateButton.Visibility = status.Newer is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.Visibility = status.Newer is null || IsSkipped(status.Newer) ? Visibility.Collapsed : Visibility.Visible;
         if (status.Newer is not null) UpdateText.Text = $"Update to {status.Newer.Tag}";
 
         var latest = status.Behind == 0;
@@ -1304,8 +1327,16 @@ public partial class MainWindow : Window
 
     async void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
+        if (_updating) return;
         UpdateResult.Text = "Checking...";
         var status = await Updater.CheckAsync(Http);
+        if (_updating) return;
+        // Asking by hand brings back a version that was skipped.
+        if (_settings.SkippedVersion.Length > 0)
+        {
+            lock (_settingsLock) _settings.SkippedVersion = "";
+            SaveSettingsQuietly();
+        }
         ShowStatus(status);
         UpdateResult.Text = status switch
         {
@@ -1315,25 +1346,66 @@ public partial class MainWindow : Window
         };
     }
 
-    async void Update_Click(object sender, RoutedEventArgs e)
+    async void Update_Click(object sender, RoutedEventArgs e) => await InstallUpdateAsync();
+
+    MessageBoxResult AskToUpdate(Release release)
     {
-        if (_release is null) return;
-        if (MessageBox.Show(this, $"Update to {_release.Tag}?\n\nYour accounts and settings are kept.",
-                "Lyricat", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        UpdateButton.IsEnabled = false;
-        UpdateText.Text = "Downloading...";
+        var text = $"Update to {release.Tag}? You have v{Updater.Current}.\n\n" +
+                   "Lyricat downloads it, closes and opens again on its own. Your accounts and settings are kept.\n\n" +
+                   "Yes: update now\nNo: skip this version\nCancel: ask me later";
+        return IsVisible
+            ? MessageBox.Show(this, text, "Lyricat", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes)
+            : MessageBox.Show(text, "Lyricat", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+    }
+
+    async Task InstallUpdateAsync()
+    {
+        if (_updating || _quitting || _release is not { } release) return;
+        _updating = true;
+        var wasSharing = false;
         try
         {
-            if (_runTask is { IsCompleted: false }) { _run?.Cancel(); await _runTask; }
-            await Updater.ApplyAsync(Http, _release);
+            var answer = AskToUpdate(release);
+            if (answer == MessageBoxResult.No)
+            {
+                lock (_settingsLock) _settings.SkippedVersion = release.Tag;
+                SaveSettingsQuietly();
+                UpdateButton.Visibility = Visibility.Collapsed;
+            }
+            if (answer != MessageBoxResult.Yes) return;
+
+            UpdateButton.IsEnabled = false;
+            UpdateText.Text = "Downloading...";
+            var shown = -1;
+            var progress = new Progress<double>(p =>
+            {
+                var percent = (int)(p * 100);
+                if (!_updating || percent == shown) return;
+                shown = percent;
+                UpdateText.Text = $"Downloading {percent}%";
+            });
+            await Updater.DownloadAsync(Http, release, progress);
+            if (_quitting) return;
+
+            // Sharing only stops once the new version is ready.
+            wasSharing = _runTask is { IsCompleted: false };
+            if (wasSharing) { _run?.Cancel(); await _runTask!; }
+            if (_saveTimer.IsEnabled) { _saveTimer.Stop(); SaveSettingsQuietly(); }
+            Updater.Apply(release, inTray: !IsVisible, wasSharing);
             _quitting = true;
             Application.Current.Shutdown();
         }
         catch (Exception ex)
         {
+            if (IsVisible) MessageBox.Show(this, $"Couldn't update: {ex.Message}", "Lyricat", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else _tray.Tell("Couldn't update Lyricat", ex.Message);
+            if (wasSharing && !_quitting) StartSharing();
+        }
+        finally
+        {
+            _updating = false;
             UpdateButton.IsEnabled = true;
-            UpdateText.Text = $"Update to {_release.Tag}";
-            MessageBox.Show(this, $"Couldn't update: {ex.Message}", "Lyricat", MessageBoxButton.OK, MessageBoxImage.Warning);
+            UpdateText.Text = $"Update to {release.Tag}";
         }
     }
 }

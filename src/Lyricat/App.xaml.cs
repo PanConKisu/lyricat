@@ -75,8 +75,15 @@ public partial class App : Application
         ThreadPool.RegisterWaitForSingleObject(_wake, (_, _) => Dispatcher.BeginInvoke(window.ShowFromTray), null, -1, false);
         SessionEnding += (_, _) => window.Quit();
 
-        if (e.Args.Contains(AutoStart.Flag)) window.StartInTray();
-        else window.Show();
+        var updated = e.Args.Contains(Updater.UpdatedFlag);
+        var share = e.Args.Contains(Updater.ShareFlag);
+        if (e.Args.Contains(AutoStart.Flag)) window.StartInTray(updated ? share : null);
+        else
+        {
+            window.Show();
+            if (updated && share) window.StartSharing();
+        }
+        if (updated) window.TellUpdated();
     }
 
     protected override void OnExit(ExitEventArgs e)

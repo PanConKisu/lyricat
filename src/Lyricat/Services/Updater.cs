@@ -14,6 +14,7 @@ public static class Updater
     public const string Repo = "PanConKisu/lyricat";
     const string ExeName = "Lyricat.exe";
     public const string UpdatedFlag = "--updated";
+    public const string ShareFlag = "--share";
     public const string InstallerId = "{1663F824-1D7F-4ADC-8F2D-BDFD697D6A74}";
 
     public static Version Current =>
@@ -57,26 +58,69 @@ public static class Updater
         catch (Exception) { return null; }
     }
 
-    public static async Task ApplyAsync(HttpClient http, Release release, CancellationToken ct = default)
+    static string ExePath => Environment.ProcessPath ?? throw new InvalidOperationException("Can't find the running .exe.");
+
+    // Downloads next to the running .exe and verifies it. Nothing is replaced until Apply.
+    public static async Task DownloadAsync(HttpClient http, Release release, IProgress<double>? progress, CancellationToken ct = default)
     {
         if (release.ChecksumUrl is null)
             throw new InvalidOperationException("This release has no checksum, so it can't be verified. Download it from GitHub instead.");
+        var expected = (await http.GetStringAsync(release.ChecksumUrl, ct)).Split(' ', '\t', '\n')[0].Trim();
 
-        var bytes = await http.GetByteArrayAsync(release.ExeUrl, ct);
-        var expected = (await http.GetStringAsync(release.ChecksumUrl, ct)).Split(' ', '\t', '\n')[0].Trim().ToLowerInvariant();
-        var actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        if (expected != actual)
-            throw new InvalidOperationException("The download doesn't match its checksum, so it was NOT installed.");
+        var fresh = ExePath + ".new";
+        try
+        {
+            string actual;
+            using (var stalled = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            using (var res = await http.GetAsync(release.ExeUrl, HttpCompletionOption.ResponseHeadersRead, ct))
+            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                res.EnsureSuccessStatusCode();
+                var total = res.Content.Headers.ContentLength ?? 0;
+                await using var input = await res.Content.ReadAsStreamAsync(ct);
+                await using var output = File.Create(fresh);
+                var buffer = new byte[1 << 16];
+                long done = 0;
+                while (true)
+                {
+                    // Slow connections are fine; only a download that stops moving is given up on.
+                    stalled.CancelAfter(TimeSpan.FromSeconds(30));
+                    var read = await input.ReadAsync(buffer, stalled.Token);
+                    if (read == 0) break;
+                    hash.AppendData(buffer, 0, read);
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                    done += read;
+                    if (total > 0) progress?.Report((double)done / total);
+                }
+                actual = Convert.ToHexString(hash.GetHashAndReset());
+            }
+            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The download doesn't match its checksum, so it was NOT installed.");
+        }
+        catch (Exception e)
+        {
+            try { File.Delete(fresh); } catch (Exception) { }
+            if (e is OperationCanceledException && !ct.IsCancellationRequested)
+                throw new InvalidOperationException("The download stopped halfway. Try again in a bit.");
+            throw;
+        }
+    }
 
-        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Can't find the running .exe.");
-        var fresh = exe + ".new";
+    public static void Apply(Release release, bool inTray, bool sharing)
+    {
+        var exe = ExePath;
         var old = exe + ".old";
-        await File.WriteAllBytesAsync(fresh, bytes, ct);
         if (File.Exists(old)) File.Delete(old);
         File.Move(exe, old);
-        File.Move(fresh, exe);
+        try { File.Move(exe + ".new", exe); }
+        catch (Exception)
+        {
+            File.Move(old, exe);
+            throw;
+        }
         MarkInstalledVersion(release.Version);
-        Process.Start(new ProcessStartInfo(exe, UpdatedFlag) { UseShellExecute = true });
+        var args = UpdatedFlag + (inTray ? $" {AutoStart.Flag}" : "") + (sharing ? $" {ShareFlag}" : "");
+        Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true });
     }
 
     // Installed copies show their version in "Installed apps"; keep it right after updating in place.
