@@ -69,6 +69,7 @@ public sealed class Settings
     [JsonPropertyName("reduce_motion")] public bool ReduceMotion { get; set; }
     [JsonPropertyName("share_on_startup")] public bool ShareOnStartup { get; set; } = true;
     [JsonPropertyName("tray_hint_shown")] public bool TrayHintShown { get; set; }
+    [JsonPropertyName("windows_only")] public bool WindowsOnly { get; set; }
     [JsonPropertyName("accepted_disclaimer")] public bool AcceptedDisclaimer { get; set; }
 
     public const double MinInterval = 1.0, MaxInterval = 10.0;
@@ -135,6 +136,9 @@ public static class Secrets
     public const string RefreshToken = "spotify_refresh_token";
 
     public static readonly string[] UserFields = [DiscordToken, SpDc, ClientId, ClientSecret];
+
+    // Following only the Windows player needs no Spotify app of your own.
+    public static bool IsNeeded(string name, bool windowsOnly) => !windowsOnly || name is not (ClientId or ClientSecret);
 
     const int CRED_TYPE_GENERIC = 1;
     const int CRED_PERSIST_LOCAL_MACHINE = 2;
@@ -222,7 +226,8 @@ public static class Secrets
         }
     }
 
-    public static bool HasAll() => UserFields.All(f => Get(f).Length > 0);
+    public static bool HasAll(bool windowsOnly) =>
+        UserFields.All(f => !IsNeeded(f, windowsOnly) || Get(f).Length > 0);
 
     public static void MigrateLegacy()
     {

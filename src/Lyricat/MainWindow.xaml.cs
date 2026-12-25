@@ -60,7 +60,8 @@ public partial class MainWindow : Window
     string? _announced;
     readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(6) };
     readonly TrayIcon _tray = new();
-    string? _coverUrl;
+    object? _cover;
+    bool _runWindowsOnly, _restarting;
 
     public bool SkipDisclaimer { get; init; }
 
@@ -94,7 +95,7 @@ public partial class MainWindow : Window
         _tray.Open += ShowFromTray;
         _tray.ToggleShare += () =>
         {
-            if (!_settings.AcceptedDisclaimer || !Secrets.HasAll()) ShowFromTray();
+            if (!_settings.AcceptedDisclaimer || !Secrets.HasAll(_settings.WindowsOnly)) ShowFromTray();
             ShareToggle_Click(this, new RoutedEventArgs());
         };
         _tray.Quit += Quit;
@@ -120,7 +121,7 @@ public partial class MainWindow : Window
     {
         EnsureLyrics();
         if (!_settings.AcceptedDisclaimer && !SkipDisclaimer) DisclaimerOverlay.Visibility = Visibility.Visible;
-        if (!Secrets.HasAll()) ShowMissingGuides();
+        if (!Secrets.HasAll(_settings.WindowsOnly)) ShowMissingGuides();
         await StartUpdateChecksAsync();
     }
 
@@ -155,7 +156,7 @@ public partial class MainWindow : Window
     // After an update, "share" says whether it was sharing before.
     public async void StartInTray(bool? share = null)
     {
-        if (!_settings.AcceptedDisclaimer || !Secrets.HasAll()) { Show(); return; }
+        if (!_settings.AcceptedDisclaimer || !Secrets.HasAll(_settings.WindowsOnly)) { Show(); return; }
         if (share ?? _settings.ShareOnStartup) StartSharing();
         await StartUpdateChecksAsync();
     }
@@ -275,7 +276,7 @@ public partial class MainWindow : Window
             DisclaimerOverlay.Opacity = 1;
             return;
         }
-        if (!Secrets.HasAll())
+        if (!Secrets.HasAll(_settings.WindowsOnly))
         {
             ShowMissingGuides();
             return;
@@ -283,10 +284,35 @@ public partial class MainWindow : Window
 
         SetShareState("Starting...", on: true, busy: true);
         _run = new CancellationTokenSource();
+        _runWindowsOnly = _settings.WindowsOnly;
         var engine = new Engine(Http, _lyrics!, new WindowsPlayer());
         engine.Changed += ev => Dispatcher.BeginInvoke(() => OnEngine(ev));
         _runTask = Task.Run(() => engine.RunAsync(CurrentSettings, _run.Token));
         await _runTask;
+    }
+
+    // The way of following the music is chosen when sharing starts, so changing it means starting again.
+    async Task ApplyModeAsync()
+    {
+        if (_restarting) return;
+        _restarting = true;
+        try
+        {
+            while (_runTask is { IsCompleted: false } && _runWindowsOnly != _settings.WindowsOnly && !_closing)
+            {
+                SetShareState("Restarting...", on: true, busy: true);
+                _run?.Cancel();
+                await _runTask;
+                if (!_closing) StartSharing();
+            }
+        }
+        finally { _restarting = false; }
+    }
+
+    void WindowsOnly_Changed(object sender, RoutedEventArgs e)
+    {
+        Setting_Changed(sender, e);
+        if (!_loading) _ = ApplyModeAsync();
     }
 
     Settings CurrentSettings()
@@ -430,17 +456,20 @@ public partial class MainWindow : Window
         SongTitle.Text = p.Title;
         SongArtist.Text = p.Artist;
         TimeTotal.Text = Format(p.DurationMs / 1000.0);
-        if (p.CoverUrl != _coverUrl)
+        var cover = p.Cover ?? (object?)p.CoverUrl;
+        if (!Equals(cover, _cover))
         {
-            _coverUrl = p.CoverUrl;
+            _cover = cover;
             Cover.Background = null;
             CoverPlaceholder.Visibility = Visibility.Visible;
-            if (p.CoverUrl is not null)
-                LoadImage(p.CoverUrl, img =>
-                {
-                    Cover.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
-                    CoverPlaceholder.Visibility = Visibility.Collapsed;
-                });
+            void Show(BitmapImage img)
+            {
+                if (!Equals(cover, _cover)) return;
+                Cover.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
+                CoverPlaceholder.Visibility = Visibility.Collapsed;
+            }
+            if (p.Cover is { } picture) LoadImage(() => Task.FromResult(picture), Show);
+            else if (p.CoverUrl is { } url) LoadImage(url, Show);
         }
         if (p.IsPlaying) _progressTimer.Start(); else _progressTimer.Stop();
         UpdateProgress();
@@ -463,13 +492,15 @@ public partial class MainWindow : Window
         LogBox.ScrollToEnd();
     }
 
-    static void LoadImage(string url, Action<BitmapImage> done)
+    static void LoadImage(string url, Action<BitmapImage> done) => LoadImage(() => Http.GetByteArrayAsync(url), done);
+
+    static void LoadImage(Func<Task<byte[]>> read, Action<BitmapImage> done)
     {
         _ = Task.Run(async () =>
         {
             try
             {
-                var bytes = await Http.GetByteArrayAsync(url);
+                var bytes = await read();
                 Application.Current.Dispatcher.Invoke(() =>
                 {
                     var img = new BitmapImage();
@@ -786,7 +817,8 @@ public partial class MainWindow : Window
             field.Committed = field.Value;
             field.Edited = false;
         }
-        var missing = SecretFieldInfo.Where(f => Secrets.Get(f.Key).Length == 0).Select(f => f.Label).ToList();
+        var missing = SecretFieldInfo
+            .Where(f => Secrets.IsNeeded(f.Key, _settings.WindowsOnly) && Secrets.Get(f.Key).Length == 0).Select(f => f.Label).ToList();
         AccountsResult.Text = missing.Count > 0 ? "Saved. Still missing: " + string.Join(", ", missing) + "." : "Saved. Checking...";
         if (missing.Count > 0) ShowMissingGuides();
 
@@ -797,7 +829,7 @@ public partial class MainWindow : Window
                 foreach (var field in fields)
                     if (field.Masked && Greeting(field.Key, result) is { } hello) _ = HelloAsync(field, hello);
         if (missing.Count > 0) return;
-        AccountsResult.Text = checks.All(c => c.Result is { Ok: true })
+        AccountsResult.Text = checks.All(c => c.Result is null or { Ok: true })
             ? "Saved. Everything checks out!"
             : "Saved, but something didn't check out: see the fields marked in red.";
     }
@@ -811,7 +843,8 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             ClearGuides();
-            var missing = _fields.Values.Where(f => f.Value.Length == 0).ToList();
+            var missing = _fields.Values
+                .Where(f => Secrets.IsNeeded(f.Key, _settings.WindowsOnly) && f.Value.Length == 0).ToList();
             if (missing.Count == 0) return;
             for (var i = 0; i < missing.Count; i++) DrawArrow(missing[i], i * 0.14);
             ShowGuideText(missing.Count == 1 ? "This one is missing!" : "These are missing!", 0.3);
@@ -999,6 +1032,7 @@ public partial class MainWindow : Window
         ShowMaxBpm(_settings.MaxDanceBpm);
         _beats.SetMaxBpm(_settings.MaxDanceBpm);
         ReduceMotion.IsChecked = _settings.ReduceMotion;
+        WindowsOnly.IsChecked = _settings.WindowsOnly;
         StartWithWindows.IsChecked = AutoStart.IsEnabled;
         ShareOnStartup.IsChecked = _settings.ShareOnStartup;
         ShowStartup();
@@ -1090,6 +1124,7 @@ public partial class MainWindow : Window
             _settings.EarsDance = EarsDance.IsChecked == true;
             _settings.MaxDanceBpm = MaxBpmSlider.Value;
             _settings.ReduceMotion = ReduceMotion.IsChecked == true;
+            _settings.WindowsOnly = WindowsOnly.IsChecked == true;
             _settings.ShareOnStartup = ShareOnStartup.IsChecked == true;
         }
         _beats.SetMaxBpm(MaxBpmSlider.Value);
@@ -1289,6 +1324,7 @@ public partial class MainWindow : Window
             _settings.PausedText = defaults.PausedText;
             _settings.StopOnRateLimit = defaults.StopOnRateLimit;
             _settings.CheckUpdates = defaults.CheckUpdates;
+            _settings.WindowsOnly = defaults.WindowsOnly;
             _settings.JoinFastLines = defaults.JoinFastLines;
             _settings.JoinSeparator = defaults.JoinSeparator;
             _settings.Mascot = defaults.Mascot;
@@ -1299,6 +1335,7 @@ public partial class MainWindow : Window
         }
         LoadSettingsIntoForm();
         SaveSettings();
+        _ = ApplyModeAsync();
     }
 
     void Toast_Show(string text)

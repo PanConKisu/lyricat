@@ -54,7 +54,7 @@ Open the **Accounts** page and fill in these four things (hover the **?** next t
 |---|---|
 | Discord token | Changing your custom status |
 | Spotify `sp_dc` cookie | Reading the lyrics |
-| Client ID and Client Secret | Knowing what's playing (official Spotify API) |
+| Client ID and Client Secret | Knowing what's playing (official Spotify API). Not needed with *Follow only the Windows player* |
 
 **Create the Spotify app** (only once):
 
@@ -85,6 +85,7 @@ The first time you turn on **Sharing** (bottom left), your browser opens so you 
 | Who peeks over the card | Ninu by Dracani | Ninu by Dracani or Ninu Concept |
 | Ninu dances to the music | On | Ninu by Dracani moves her ears to the beat, and her head and paws too on high-energy songs |
 | Fastest dance | `160 BPM` | Songs faster than this are danced at half speed (the BPM heart keeps the real tempo) |
+| Follow only the Windows player *(experimental)* | Off | Needs no Client ID or Client Secret. The song, its timing and its cover come from Windows; only follows Spotify on this PC |
 | Reduce motion | Off | Stops the BPM heart and the sliding bars (Ninu's dance has its own switch) |
 
 Settings save and apply instantly, even while it's running. They live in `%APPDATA%\Kiisum!\Lyricat`.
@@ -93,6 +94,7 @@ Settings save and apply instantly, even while it's running. They live in `%APPDA
 
 1. **Windows' media controls** say when the song changes, when it's paused and how far in you are. The **official Spotify API**, through your own app, is only asked which song it is when it changes. If nothing is playing on this PC, it's asked every 30-60 seconds in case you're listening on another device.
 2. A hidden, private **WebView2** (the Edge engine built into Windows) opens `open.spotify.com` with your `sp_dc` cookie to get the web player's token, which is used to fetch the **synced lyrics**. Nothing from it is saved to disk.
+   With *Follow only the Windows player*, the official API isn't used at all: the song is looked up by title and artist with that same token to find its lyrics.
 3. Every few seconds, the current line becomes your **Discord custom status**.
 4. For the dance, the song's tempo comes from Spotify and the exact beat from the sound your PC is playing (Windows loopback, like a music visualizer). Nothing is recorded or saved.
 

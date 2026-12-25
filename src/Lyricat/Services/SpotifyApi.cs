@@ -13,6 +13,11 @@ public sealed record Playback(
     string Id, string Title, string Artist, string? CoverUrl,
     int ProgressMs, int DurationMs, bool IsPlaying, DateTime FetchedAt)
 {
+    public const string UnknownId = "unknown:";
+
+    public byte[]? Cover { get; init; }
+    public bool HasId => !Id.StartsWith(UnknownId);
+
     public double PositionAt(DateTime now) =>
         (ProgressMs + (IsPlaying ? (now - FetchedAt).TotalMilliseconds : 0)) / 1000.0;
 }

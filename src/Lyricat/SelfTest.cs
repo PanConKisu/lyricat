@@ -55,6 +55,27 @@ public static class SelfTest
                 throw new Exception("blank text should stay blank");
             return Task.FromResult("pairs OK, blank instrumentals OK");
         });
+        await Check("song-match", () =>
+        {
+            LocalTrack Local(string title, string artist, string album, int ms) => new(title, artist, album, 0, ms, true, DateTime.UtcNow);
+            SongCandidate[] found =
+            [
+                new("remix", "Song (Remix)", ["Cat"], "Remixes", 200_500), new("live", "Song", ["Cat"], "Live", 260_000),
+                new("cover", "Song", ["Dog"], "Album", 200_000), new("single", "Song", ["Cat"], "Song", 201_000),
+                new("album", "Song", ["Cat", "Bird"], "Album", 201_100),
+            ];
+            void Expect(string? id, LocalTrack local)
+            {
+                if (SongMatch.Best(local, found)?.Id != id) throw new Exception($"expected {id ?? "nothing"}, got {SongMatch.Best(local, found)?.Id ?? "nothing"}");
+            }
+            Expect("album", Local("Song", "Cat", "Album", 200_000));
+            Expect("single", Local("song", "Cat", "Other", 200_000));
+            Expect("live", Local("Song", "Cat", "Live", 260_000));
+            Expect(null, Local("Song", "Cat", "Album", 320_000));
+            Expect(null, Local("Song", "Fish", "Album", 200_000));
+            Expect("album", Local("Song", "Cat", "Album", 0));
+            return Task.FromResult("right version picked");
+        });
         await Check("stats", () =>
         {
             var sealedData = Stats.Seal(1234);

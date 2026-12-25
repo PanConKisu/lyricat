@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 
@@ -19,10 +21,10 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
     public async Task EnsureTokenAsync(string spDc, bool force = false, bool wantProfile = false)
     {
         if (!force && _token is not null && DateTime.UtcNow < _expires.AddMinutes(-2)) return;
-        await ui.InvokeAsync(() => CaptureAsync(spDc, wantProfile)).Task.Unwrap();
+        await ui.InvokeAsync(() => CaptureAsync(spDc, wantProfile, wantSearch: false)).Task.Unwrap();
     }
 
-    async Task CaptureAsync(string spDc, bool wantProfile)
+    async Task CaptureAsync(string spDc, bool wantProfile, bool wantSearch)
     {
         var env = await CoreWebView2Environment.CreateAsync(null, Paths.WebViewData);
         var options = env.CreateCoreWebView2ControllerOptions();
@@ -46,9 +48,22 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
             var tokenTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var clientTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var profileTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var searchTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             web.WebResourceResponseReceived += async (_, e) =>
             {
                 var uri = e.Request.Uri;
+                if (wantSearch && uri.Contains("api-partner.spotify.com/pathfinder"))
+                {
+                    try
+                    {
+                        if (e.Request.Method != "POST" || e.Response.StatusCode != 200 || e.Request.Content is not { } sent) return;
+                        using var reader = new StreamReader(sent);
+                        var query = await reader.ReadToEndAsync();
+                        if (query.Contains("\"searchTracks\"")) searchTcs.TrySetResult(query);
+                    }
+                    catch (Exception) { }
+                    return;
+                }
                 if (wantProfile && uri.Contains("api-partner.spotify.com/pathfinder") && !profileTcs.Task.IsCompleted
                     && e.Response.StatusCode == 200)
                 {
@@ -78,7 +93,7 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
                 catch (Exception) { /* body not available: wait for the next one */ }
             };
 
-            web.Navigate("https://open.spotify.com/");
+            web.Navigate(wantSearch ? "https://open.spotify.com/search/hello/tracks" : "https://open.spotify.com/");
             string tokenJson;
             try { tokenJson = await tokenTcs.Task.WaitAsync(TimeSpan.FromSeconds(30)); }
             catch (TimeoutException) { throw new SpotifyAuthException("Couldn't reach Spotify's web player (timeout)."); }
@@ -89,6 +104,12 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
             {
                 try { ProfileName = await profileTcs.Task.WaitAsync(TimeSpan.FromSeconds(8)); }
                 catch (TimeoutException) { ProfileName = null; }
+            }
+
+            if (wantSearch)
+            {
+                try { _searchQuery = await searchTcs.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+                catch (TimeoutException) { }
             }
 
             using (var doc = JsonDocument.Parse(tokenJson))
@@ -165,6 +186,85 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
             return Remember(trackId, lines);
         }
         return [];
+    }
+
+    const string SearchUrl = "https://api-partner.spotify.com/pathfinder/v2/query";
+    static readonly TimeSpan LearnEvery = TimeSpan.FromMinutes(30);
+
+    // The web player's own song search. Spotify changes its hash now and then: when it stops working,
+    // the new query is copied from the web player itself.
+    string _searchQuery = """
+        {"variables":{"includePreReleases":false,"includeAlbumPreReleases":false,"numberOfTopResults":20,"searchTerm":"","offset":0,
+        "limit":20,"includeAudiobooks":true,"includeAuthors":true,"includeEpisodeContentRatingsV2":true},"operationName":"searchTracks",
+        "extensions":{"persistedQuery":{"version":1,"sha256Hash":"b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751"}}}
+        """;
+    DateTime _nextLearn;
+
+    public async Task<string?> FindIdAsync(LocalTrack song, string spDc, Action<string> log, CancellationToken ct)
+    {
+        if (SongMatch.Best(song, await SearchAsync($"{song.Title} {song.Artist}", spDc, log, ct)) is { } match) return match.Id;
+        if (song.Album.Length == 0 || song.Album == song.Title) return null;
+        return SongMatch.Best(song, await SearchAsync($"{song.Title} {song.Album}", spDc, log, ct))?.Id;
+    }
+
+    async Task<IReadOnlyList<SongCandidate>> SearchAsync(string text, string spDc, Action<string> log, CancellationToken ct)
+    {
+        var (renewed, learned) = (false, false);
+        while (true)
+        {
+            if (DateTime.UtcNow < _blockedUntil)
+                throw new RateLimitedException("Spotify", (_blockedUntil - DateTime.UtcNow).TotalSeconds);
+            await EnsureTokenAsync(spDc);
+            var query = JsonNode.Parse(_searchQuery)!;
+            query["variables"]!["searchTerm"] = text;
+            using var req = SpclientRequest(SearchUrl);
+            req.Method = HttpMethod.Post;
+            req.Content = new StringContent(query.ToJsonString(), Encoding.UTF8, "application/json");
+            using var res = await http.SendAsync(req, ct);
+            if (res.StatusCode == HttpStatusCode.Unauthorized && !renewed)
+            {
+                renewed = true;
+                await EnsureTokenAsync(spDc, force: true);
+                continue;
+            }
+            if (res.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                var wait = Math.Max(RateLimitedException.WaitOf(res, 60), 5);
+                _blockedUntil = DateTime.UtcNow.AddSeconds(wait);
+                throw new RateLimitedException("Spotify", wait);
+            }
+            var body = await res.Content.ReadAsStringAsync(ct);
+            if (res.StatusCode == HttpStatusCode.PreconditionFailed || body.Contains("PersistedQueryNotFound"))
+            {
+                if (learned || DateTime.UtcNow < _nextLearn)
+                    throw new HttpRequestException("Spotify changed its song search and Lyricat couldn't follow it.");
+                learned = true;
+                _nextLearn = DateTime.UtcNow + LearnEvery;
+                log("Spotify changed its song search, learning the new one...");
+                await ui.InvokeAsync(() => CaptureAsync(spDc, wantProfile: false, wantSearch: true)).Task.Unwrap();
+                continue;
+            }
+            if (!res.IsSuccessStatusCode)
+                throw new HttpRequestException($"Spotify answered {(int)res.StatusCode} when looking for the song.");
+            return ReadCandidates(body);
+        }
+    }
+
+    static List<SongCandidate> ReadCandidates(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var found = new List<SongCandidate>();
+        foreach (var entry in doc.RootElement.GetProperty("data").GetProperty("searchV2").GetProperty("tracksV2").GetProperty("items").EnumerateArray())
+        {
+            if (!entry.TryGetProperty("item", out var item) || !item.TryGetProperty("data", out var song)
+                || !song.TryGetProperty("id", out var id) || id.GetString() is not { Length: > 0 } trackId) continue;
+            found.Add(new SongCandidate(trackId, song.GetProperty("name").GetString() ?? "",
+                song.GetProperty("artists").GetProperty("items").EnumerateArray()
+                    .Select(a => a.GetProperty("profile").GetProperty("name").GetString() ?? "").ToList(),
+                song.GetProperty("albumOfTrack").GetProperty("name").GetString() ?? "",
+                song.GetProperty("duration").GetProperty("totalMilliseconds").GetInt32()));
+        }
+        return found;
     }
 
     const string FeaturesUrl = "https://spclient.wg.spotify.com/audio-attributes/v1/audio-features/{0}?format=json";

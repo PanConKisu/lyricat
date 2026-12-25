@@ -11,6 +11,7 @@ public sealed record LocalTrack(
 public interface ILocalPlayer
 {
     Task<LocalTrack?> ReadAsync(CancellationToken ct);
+    Task<byte[]?> ReadCoverAsync(CancellationToken ct);
 }
 
 // What the Spotify app on this PC tells Windows' media controls. Reading it costs no Spotify requests.
@@ -24,9 +25,7 @@ public sealed class WindowsPlayer : ILocalPlayer
         try
         {
             _manager ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask(ct).WaitAsync(Patience, ct);
-            var session = _manager.GetSessions()
-                .FirstOrDefault(s => s.SourceAppUserModelId.Contains("spotify", StringComparison.OrdinalIgnoreCase));
-            if (session is null) return null;
+            if (Spotify(_manager) is not { } session) return null;
 
             var media = await session.TryGetMediaPropertiesAsync().AsTask(ct).WaitAsync(Patience, ct);
             if (string.IsNullOrEmpty(media?.Title)) return null;
@@ -44,5 +43,23 @@ public sealed class WindowsPlayer : ILocalPlayer
             _manager = null;
             return null;
         }
+    }
+
+    static GlobalSystemMediaTransportControlsSession? Spotify(GlobalSystemMediaTransportControlsSessionManager manager) =>
+        manager.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.Contains("spotify", StringComparison.OrdinalIgnoreCase));
+
+    public async Task<byte[]?> ReadCoverAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_manager is null || Spotify(_manager) is not { } session) return null;
+            var media = await session.TryGetMediaPropertiesAsync().AsTask(ct).WaitAsync(Patience, ct);
+            if (media?.Thumbnail is not { } thumbnail) return null;
+            using var picture = await thumbnail.OpenReadAsync().AsTask(ct).WaitAsync(Patience, ct);
+            using var bytes = new MemoryStream();
+            await picture.AsStreamForRead().CopyToAsync(bytes, ct).WaitAsync(Patience, ct);
+            return bytes.Length > 0 ? bytes.ToArray() : null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }
 }

@@ -7,7 +7,7 @@ public sealed record PlaybackState(Playback? Playback, bool Pending = false);
 
 // Follows the player through Windows and only asks Spotify when the song changes.
 // Music on other devices isn't visible to Windows, so while nothing plays here Spotify is asked now and then.
-public sealed class PlaybackTracker(ILocalPlayer windows, SpotifyApi spotify, Action<string> log)
+public sealed class PlaybackTracker(ILocalPlayer windows, SpotifyApi spotify, Action<string> log) : IPlaybackSource
 {
     const int MaxAsks = 3;
     static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(0.7);

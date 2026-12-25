@@ -32,7 +32,7 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
         try
         {
             var spDc = Secrets.Get(Secrets.SpDc);
-            var spotify = new SpotifyApi(http, Secrets.Get(Secrets.ClientId), Secrets.Get(Secrets.ClientSecret));
+            var windowsOnly = settings().WindowsOnly;
             discord = new DiscordClient(http, Secrets.Get(Secrets.DiscordToken));
 
             Log("Connecting to Discord...");
@@ -41,12 +41,21 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             Emit(new ConnectedEvent(me));
 
             Log("Connecting to Spotify...");
-            await spotify.EnsureLoginAsync(Log, ct);
+            IPlaybackSource tracker;
+            if (windowsOnly)
+                tracker = new WindowsTracker(player, (song, stop) => lyrics.FindIdAsync(song, spDc, Log, stop), Log);
+            else
+            {
+                var spotify = new SpotifyApi(http, Secrets.Get(Secrets.ClientId), Secrets.Get(Secrets.ClientSecret));
+                await spotify.EnsureLoginAsync(Log, ct);
+                tracker = new PlaybackTracker(player, spotify, Log);
+            }
             await lyrics.EnsureTokenAsync(spDc);
-            Log("All connected. Play something on Spotify!");
+            Log(windowsOnly
+                ? "All connected, using only the Windows player. Play something on Spotify on this PC!"
+                : "All connected. Play something on Spotify!");
             Emit(new ReadyEvent());
 
-            var tracker = new PlaybackTracker(player, spotify, Log);
             var state = new PlaybackState(null);
             var nextRead = DateTime.MinValue;
             string? trackId = null, lastSent = null;
@@ -101,14 +110,14 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                     lastLineKey = null;
                     songChanges = 0;
                     songSeconds = 0;
-                    lines = await lyrics.GetAsync(playback.Id, spDc, Log, ct);
+                    lines = playback.HasId ? await lyrics.GetAsync(playback.Id, spDc, Log, ct) : [];
                     Log(lines.Count > 0
                         ? $"♫ {playback.Title} — {playback.Artist} ({lines.Count} lines)"
                         : $"♫ {playback.Title} — {playback.Artist} (no synced lyrics)");
                     Emit(new TrackEvent(playback, lines));
 
                     var features = TrackFeatures.Unknown;
-                    try { features = await lyrics.GetFeaturesAsync(playback.Id, spDc, ct); }
+                    try { if (playback.HasId) features = await lyrics.GetFeaturesAsync(playback.Id, spDc, ct); }
                     catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException) { }
                     if (features.Tempo is { } bpm)
                         Log($"Tempo: {bpm:0} BPM" + (features.Energy is { } en ? $", energy {en:0.00}" : ""));

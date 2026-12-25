@@ -524,6 +524,19 @@
                             </CheckBox>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Experimental" FontSize="15" FontWeight="SemiBold" />
+                            <CheckBox x:Name="WindowsOnly" Style="{StaticResource Switch}" Margin="0,14,0,0"
+                                      Checked="WindowsOnly_Changed" Unchecked="WindowsOnly_Changed">
+                                <StackPanel>
+                                    <TextBlock Text="Follow only the Windows player" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                               Text="No Client ID or Client Secret needed: the song, its timing and its cover come from Windows, and your sp_dc cookie finds the lyrics. Only follows Spotify on this PC, and once in a while it may pick another version of a song." />
+                                </StackPanel>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
                     <Button Style="{StaticResource SoftButton}" HorizontalAlignment="Left" Margin="0,14,0,0"
                             Content="Reset to defaults" Click="ResetSettings_Click" />
                 </StackPanel>
