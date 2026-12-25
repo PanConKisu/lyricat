@@ -15,9 +15,9 @@ public sealed record FeaturesEvent(TrackFeatures Features) : EngineEvent;
 public sealed record LogEvent(string Message) : EngineEvent;
 public sealed record StoppedEvent(string? Error) : EngineEvent;
 
-public sealed class Engine(HttpClient http, SpotifyLyrics lyrics)
+public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer player)
 {
-    static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(2.5);
+    static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(0.5);
 
     public event Action<EngineEvent>? Changed;
     void Emit(EngineEvent e) => Changed?.Invoke(e);
@@ -46,8 +46,9 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics)
             Log("All connected. Play something on Spotify!");
             Emit(new ReadyEvent());
 
-            Playback? playback = null;
-            var nextPoll = DateTime.MinValue;
+            var tracker = new PlaybackTracker(player, spotify, Log);
+            var state = new PlaybackState(null);
+            var nextRead = DateTime.MinValue;
             string? trackId = null, lastSent = null;
             (int, int, int)? lastLineKey = null;
             IReadOnlyList<LyricLine> lines = [];
@@ -60,33 +61,24 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics)
             while (!ct.IsCancellationRequested)
             {
                 var now = DateTime.UtcNow;
-                if (playback is { IsPlaying: true }) songSeconds += (now - lastTick).TotalSeconds;
+                if (state.Playback is { IsPlaying: true }) songSeconds += (now - lastTick).TotalSeconds;
                 lastTick = now;
                 if (now >= nextStats)
                 {
                     nextStats = now.AddSeconds(1);
                     Emit(new SongStatsEvent(songChanges, songSeconds));
                 }
-                if (now >= nextPoll)
+                if (now >= nextRead)
                 {
-                    try
-                    {
-                        playback = await spotify.CurrentAsync(ct);
-                        nextPoll = now + PollEvery;
-                        if (playback is { IsPlaying: true } p && p.DurationMs - p.PositionAt(now) * 1000 < 3000)
-                            nextPoll = now.AddSeconds(1);
-                        if (playback is not null) Emit(new PlaybackEvent(playback));
-                    }
-                    catch (RateLimitedException e)
-                    {
-                        Log(e.Message);
-                        nextPoll = now.AddSeconds(Math.Max(e.RetryAfter, 5));
-                    }
-                    catch (HttpRequestException e)
-                    {
-                        Log($"Network: {e.Message}");
-                        nextPoll = now.AddSeconds(5);
-                    }
+                    state = await tracker.ReadAsync(ct);
+                    nextRead = DateTime.UtcNow + ReadEvery;
+                    if (state.Playback is not null) Emit(new PlaybackEvent(state.Playback));
+                }
+                var playback = state.Playback;
+                if (state.Pending)
+                {
+                    await Task.Delay(150, ct);
+                    continue;
                 }
 
                 var s = settings();

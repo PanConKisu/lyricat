@@ -22,12 +22,19 @@ public sealed class RateLimitedException(string service, double retryAfter)
     : Exception($"{service} answered 429 (retry after {retryAfter:0.#} s)")
 {
     public double RetryAfter { get; } = retryAfter;
+
+    public static double WaitOf(HttpResponseMessage res, double fallback) =>
+        res.Headers.RetryAfter is not { } header ? fallback
+        : header.Delta?.TotalSeconds ?? (header.Date is { } date ? Math.Max((date - DateTimeOffset.UtcNow).TotalSeconds, 0) : fallback);
 }
 
 public sealed class SpotifyApi(HttpClient http, string clientId, string clientSecret)
 {
     public const string RedirectUri = "http://127.0.0.1:8888/callback";
     const string Scopes = "user-read-currently-playing user-read-playback-state";
+
+    // Shared by every run, so stopping and starting again doesn't skip the wait Spotify asked for.
+    public static DateTime BlockedUntil { get; private set; }
 
     string? _accessToken;
     DateTime _expires;
@@ -163,7 +170,12 @@ public sealed class SpotifyApi(HttpClient http, string clientId, string clientSe
             if (res.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) { _accessToken = null; continue; }
             if (res.StatusCode == HttpStatusCode.NoContent) return null;
             if (res.StatusCode == HttpStatusCode.TooManyRequests)
-                throw new RateLimitedException("Spotify", res.Headers.RetryAfter?.Delta?.TotalSeconds ?? 5);
+            {
+                var wait = Math.Max(RateLimitedException.WaitOf(res, 30), 5);
+                BlockedUntil = DateTime.UtcNow.AddSeconds(wait);
+                var quota = (await res.Content.ReadAsStringAsync(ct)).Contains("QUOTA_EXCEEDED");
+                throw new RateLimitedException(quota ? "Spotify (quota used up)" : "Spotify", wait);
+            }
             if (!res.IsSuccessStatusCode) throw new HttpRequestException($"Spotify answered {(int)res.StatusCode}");
 
             var body = await res.Content.ReadAsStringAsync(ct);

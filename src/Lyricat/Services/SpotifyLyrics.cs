@@ -13,7 +13,7 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
     const string LyricsUrl = "https://spclient.wg.spotify.com/color-lyrics/v2/track/{0}?format=json&vocalRemoval=false&market=from_token";
 
     string? _token, _clientToken, _userAgent;
-    DateTime _expires;
+    DateTime _expires, _blockedUntil;
     readonly Dictionary<string, IReadOnlyList<LyricLine>> _cache = [];
 
     public async Task EnsureTokenAsync(string spDc, bool force = false, bool wantProfile = false)
@@ -119,6 +119,11 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
     public async Task<IReadOnlyList<LyricLine>> GetAsync(string trackId, string spDc, Action<string> log, CancellationToken ct)
     {
         if (_cache.TryGetValue(trackId, out var cached)) return cached;
+        if (DateTime.UtcNow < _blockedUntil)
+        {
+            log("Still waiting for Spotify's lyrics limit, skipping this song.");
+            return [];
+        }
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -135,7 +140,9 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
             if (res.StatusCode == HttpStatusCode.NotFound) return Remember(trackId, []);
             if (res.StatusCode == HttpStatusCode.TooManyRequests)
             {
-                log("Spotify: too many lyrics requests, skipping this song.");
+                var wait = Math.Max(RateLimitedException.WaitOf(res, 60), 5);
+                _blockedUntil = DateTime.UtcNow.AddSeconds(wait);
+                log($"Spotify: too many lyrics requests, skipping this song (waiting {wait:0} s).");
                 return [];
             }
             if (!res.IsSuccessStatusCode)
@@ -166,6 +173,7 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
     public async Task<TrackFeatures> GetFeaturesAsync(string trackId, string spDc, CancellationToken ct)
     {
         if (_features.TryGetValue(trackId, out var known)) return known;
+        if (DateTime.UtcNow < _blockedUntil) return TrackFeatures.Unknown;
         for (var attempt = 0; attempt < 2; attempt++)
         {
             await EnsureTokenAsync(spDc, force: attempt > 0);

@@ -260,7 +260,7 @@ public partial class MainWindow : Window
 
         SetShareState("Starting...", on: true, busy: true);
         _run = new CancellationTokenSource();
-        var engine = new Engine(Http, _lyrics!);
+        var engine = new Engine(Http, _lyrics!, new WindowsPlayer());
         engine.Changed += ev => Dispatcher.BeginInvoke(() => OnEngine(ev));
         _runTask = Task.Run(() => engine.RunAsync(CurrentSettings, _run.Token));
         await _runTask;

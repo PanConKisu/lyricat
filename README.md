@@ -91,7 +91,7 @@ Settings save and apply instantly, even while it's running. They live in `%APPDA
 
 ## How it works
 
-1. The **official Spotify API**, through your own app, says what you're playing and how far in you are.
+1. **Windows' media controls** say when the song changes, when it's paused and how far in you are. The **official Spotify API**, through your own app, is only asked which song it is when it changes. If nothing is playing on this PC, it's asked every 30-60 seconds in case you're listening on another device.
 2. A hidden, private **WebView2** (the Edge engine built into Windows) opens `open.spotify.com` with your `sp_dc` cookie to get the web player's token, which is used to fetch the **synced lyrics**. Nothing from it is saved to disk.
 3. Every few seconds, the current line becomes your **Discord custom status**.
 4. For the dance, the song's tempo comes from Spotify and the exact beat from the sound your PC is playing (Windows loopback, like a music visualizer). Nothing is recorded or saved.
@@ -102,6 +102,7 @@ Settings save and apply instantly, even while it's running. They live in `%APPDA
 - **"Spotify returned an anonymous token"**: your `sp_dc` cookie expired or is wrong. Copy it again.
 - **"Spotify login failed"**: double-check the Client ID, Client Secret and Redirect URI of your Spotify app.
 - **"Stopped: Discord answered 429"**: you were changing your status too fast. Wait a bit and move the slider towards *Safe*.
+- **"Spotify answered 429"**: Spotify wants fewer requests. Lyricat waits as long as it asks and goes on by itself.
 - **It always says "meow"**: that song has no synced lyrics on Spotify.
 
 ## Build it yourself
