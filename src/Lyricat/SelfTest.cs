@@ -74,6 +74,9 @@ public static class SelfTest
             Expect(null, Local("Song", "Cat", "Album", 320_000));
             Expect(null, Local("Song", "Fish", "Album", 200_000));
             Expect("album", Local("Song", "Cat", "Album", 0));
+            Expect("album", Local("Song (feat. Bird) - Remastered 2011", "Cat, Bird", "Album", 200_000));
+            if (SongMatch.CleanTitle("Song (feat. Bird) [Live] - Remastered") != "Song" || SongMatch.CleanTitle("(Intro)") != "(Intro)")
+                throw new Exception("titles aren't cleaned right");
             return Task.FromResult("right version picked");
         });
         await Check("stats", () =>

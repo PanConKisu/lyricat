@@ -43,7 +43,7 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             Log("Connecting to Spotify...");
             IPlaybackSource tracker;
             if (windowsOnly)
-                tracker = new WindowsTracker(player, (song, stop) => lyrics.FindIdAsync(song, spDc, Log, stop), Log);
+                tracker = new WindowsTracker(player, (song, stop) => lyrics.FindAsync(song, spDc, Log, stop), Log);
             else
             {
                 var spotify = new SpotifyApi(http, Secrets.Get(Secrets.ClientId), Secrets.Get(Secrets.ClientSecret));

@@ -200,11 +200,17 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
         """;
     DateTime _nextLearn;
 
-    public async Task<string?> FindIdAsync(LocalTrack song, string spDc, Action<string> log, CancellationToken ct)
+    public async Task<SongCandidate?> FindAsync(LocalTrack song, string spDc, Action<string> log, CancellationToken ct)
     {
-        if (SongMatch.Best(song, await SearchAsync($"{song.Title} {song.Artist}", spDc, log, ct)) is { } match) return match.Id;
-        if (song.Album.Length == 0 || song.Album == song.Title) return null;
-        return SongMatch.Best(song, await SearchAsync($"{song.Title} {song.Album}", spDc, log, ct))?.Id;
+        string[] searches =
+        [
+            $"{song.Title} {song.Artist}".Trim(),
+            $"{SongMatch.CleanTitle(song.Title)} {SongMatch.MainArtist(song.Artist)}".Trim(),
+            $"{song.Title} {song.Album}".Trim(),
+        ];
+        foreach (var search in searches.Distinct())
+            if (SongMatch.Best(song, await SearchAsync(search, spDc, log, ct)) is { } match) return match;
+        return null;
     }
 
     async Task<IReadOnlyList<SongCandidate>> SearchAsync(string text, string spDc, Action<string> log, CancellationToken ct)
@@ -262,10 +268,19 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
                 song.GetProperty("artists").GetProperty("items").EnumerateArray()
                     .Select(a => a.GetProperty("profile").GetProperty("name").GetString() ?? "").ToList(),
                 song.GetProperty("albumOfTrack").GetProperty("name").GetString() ?? "",
-                song.GetProperty("duration").GetProperty("totalMilliseconds").GetInt32()));
+                song.GetProperty("duration").GetProperty("totalMilliseconds").GetInt32(), CoverOf(song)));
         }
         return found;
     }
+
+    static string? CoverOf(JsonElement song) =>
+        song.GetProperty("albumOfTrack").TryGetProperty("coverArt", out var art) && art.ValueKind == JsonValueKind.Object
+        && art.TryGetProperty("sources", out var sources) && sources.ValueKind == JsonValueKind.Array
+            ? sources.EnumerateArray()
+                .Select(s => (Url: s.TryGetProperty("url", out var u) ? u.GetString() : null,
+                    Width: s.TryGetProperty("width", out var w) && w.ValueKind == JsonValueKind.Number ? w.GetInt32() : 0))
+                .OrderBy(s => Math.Abs(s.Width - 300)).FirstOrDefault().Url
+            : null;
 
     const string FeaturesUrl = "https://spclient.wg.spotify.com/audio-attributes/v1/audio-features/{0}?format=json";
     readonly Dictionary<string, TrackFeatures> _features = [];

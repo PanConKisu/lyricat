@@ -10,15 +10,16 @@ public interface IPlaybackSource
 // Follows the player through Windows alone, without the Spotify app's Client ID and Secret.
 // The one thing Windows doesn't know is the song's ID, so it's looked up by name to get the lyrics.
 public sealed class WindowsTracker(
-    ILocalPlayer windows, Func<LocalTrack, CancellationToken, Task<string?>> findId, Action<string> log) : IPlaybackSource
+    ILocalPlayer windows, Func<LocalTrack, CancellationToken, Task<SongCandidate?>> find, Action<string> log) : IPlaybackSource
 {
     static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(0.7);
     static readonly TimeSpan NetworkRetry = TimeSpan.FromSeconds(10);
     // Windows can still have the previous cover for a moment after the title changes.
     static readonly TimeSpan[] CoverReads = [TimeSpan.Zero, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4)];
 
-    readonly Dictionary<string, string> _known = [];
-    string? _key, _id;
+    readonly Dictionary<string, SongCandidate> _known = [];
+    string? _key;
+    SongCandidate? _song;
     bool _searched;
     byte[]? _cover;
     int _coverReads;
@@ -32,7 +33,7 @@ public sealed class WindowsTracker(
         if (local.Key != _key)
         {
             _key = local.Key;
-            _id = _known.GetValueOrDefault(local.Key);
+            _song = _known.GetValueOrDefault(local.Key);
             _searched = false;
             _coverReads = 0;
             _settled = _nextSearch = now + SettleTime;
@@ -45,9 +46,9 @@ public sealed class WindowsTracker(
             var cover = await windows.ReadCoverAsync(ct);
             if (cover is null || _cover is null || !cover.AsSpan().SequenceEqual(_cover)) _cover = cover;
         }
-        if (_id is null && !_searched && local.IsPlaying && now >= _nextSearch) await SearchAsync(local, ct);
+        if (_song is null && !_searched && local.IsPlaying && now >= _nextSearch) await SearchAsync(local, ct);
 
-        return new(new Playback(_id ?? Playback.UnknownId + local.Key, local.Title, local.Artist, null,
+        return new(new Playback(_song?.Id ?? Playback.UnknownId + local.Key, local.Title, local.Artist, _song?.CoverUrl,
             (int)(local.Position * 1000), local.DurationMs, local.IsPlaying, local.ReadAt) { Cover = _cover });
     }
 
@@ -55,15 +56,15 @@ public sealed class WindowsTracker(
     {
         try
         {
-            _id = await findId(local, ct);
+            _song = await find(local, ct);
             _searched = true;
-            if (_id is null)
+            if (_song is null)
             {
                 log($"Couldn't find \"{local.Title}\" on Spotify, so it goes without lyrics.");
                 return;
             }
             if (_known.Count > 500) _known.Clear();
-            _known[local.Key] = _id;
+            _known[local.Key] = _song;
             return;
         }
         catch (RateLimitedException e)

@@ -6,6 +6,8 @@
 
 <p align="center">Shows the lyrics of the song you're playing on Spotify as your <b>Discord custom status</b>, line by line, in real time.</p>
 
+<p align="center">💜 Thanks to <a href="https://github.com/iZairyy">Zairyy</a> for the idea of using the Windows player instead of the Spotify API!</p>
+
 - Synced lyrics straight from **Spotify** (the same ones you see in the app).
 - Works with whatever you play on your account: PC, phone, smart speaker...
 - A small, fast app with a live preview of how your status looks on Discord.
