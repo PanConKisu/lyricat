@@ -39,7 +39,7 @@ public static class AutoStart
     public static void Forget()
     {
         Set(false);
-        foreach (var name in Secrets.UserFields.Append(Secrets.RefreshToken)) Secrets.Set(name, null);
+        foreach (var name in Secrets.UserFields.Concat(Secrets.LegacyFields)) Secrets.Set(name, null);
         foreach (var folder in new[] { Paths.Data, Paths.Local })
         {
             try { Directory.Delete(folder, recursive: true); } catch (Exception) { }

@@ -132,7 +132,16 @@ public static class SelfTest
             results.Add($"clock steady within {spread * 1000:0} ms");
             return Task.FromResult(string.Join("; ", results));
         });
-        await Check("webview2",() => Task.FromResult(CoreWebView2Environment.GetAvailableBrowserVersionString()));
+        await Check("lrclib-parse", () =>
+        {
+            var parsed = LrclibLyrics.ParseLrc("[00:12.34] First line\n[01:05.500] Second line");
+            if (parsed.Count != 2 || Math.Abs(parsed[0].Time - 12.34) > 0.001 || parsed[1].Text != "Second line")
+                throw new Exception("LRC timestamps parsed wrong");
+            if (!LrclibLyrics.IsInstrumentalVersion("Song - Instrumental") || LrclibLyrics.IsInstrumentalVersion("Song"))
+                throw new Exception("Instrumental detection failed");
+            return Task.FromResult("LRC parser OK");
+        });
+        await Check("webview2", () => Task.FromResult(CoreWebView2Environment.GetAvailableBrowserVersionString()));
         await Check("window", async () =>
         {
             var w = new MainWindow { ShowActivated = false, Left = -4000, Top = -4000, SkipDisclaimer = true };
