@@ -8,8 +8,8 @@
 
 <p align="center">💜 Thanks to <a href="https://github.com/iZairyy">Zairyy</a> for the idea of using the Windows player instead of the Spotify API!</p>
 
-- Synced lyrics straight from **Spotify** (the same ones you see in the app).
-- Works with whatever you play on your account: PC, phone, smart speaker...
+- Synced lyrics straight from **Spotify** (the same ones you see in the app), or from **[LRCLIB](https://lrclib.net)** when Spotify has none.
+- Follows the Spotify app on your PC through Windows, so it needs no Spotify Premium and no developer app.
 - A small, fast app with a live preview of how your status looks on Discord.
 - An update-speed slider that tells you how risky your choice is: **Safe**, **Questionable** or **Dangerous!**
 - Your details are stored **encrypted in Windows Credential Manager**, never in plain text files.
@@ -26,14 +26,14 @@
 >
 > **You use this program entirely at your own risk.** The author takes no responsibility for any consequences that may come from using it.
 >
-> The app never grabs your credentials by itself: you paste them in, and they're only ever sent to Discord and Spotify. Never share your token with anyone.
+> The app never grabs your credentials by itself: you paste them in, and they're only ever sent to Discord and Spotify (LRCLIB only gets the song's title, artist and length). Never share your token with anyone.
 
 ## Requirements
 
 - Windows 10 (up to date) or Windows 11, 64-bit
 - [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) — if it's missing, Windows offers to install it the first time you open the app
 - Microsoft Edge WebView2 Runtime (already included in Windows 11 and up-to-date Windows 10)
-- A free Spotify developer app (see below)
+- The Spotify app playing on the same PC (music playing on your phone or a speaker isn't followed)
 
 ## Install
 
@@ -50,23 +50,14 @@ Both files are built by GitHub Actions straight from this code ([see the workflo
 
 ## Set up your accounts
 
-Open the **Accounts** page and fill in these four things (hover the **?** next to each one to see where to find it):
+Open the **Accounts** page and fill in these two things (hover the **?** next to each one to see where to find it):
 
 | Detail | What it's for |
 |---|---|
 | Discord token | Changing your custom status |
-| Spotify `sp_dc` cookie | Reading the lyrics |
-| Client ID and Client Secret | Knowing what's playing (official Spotify API). Not needed with *Follow only the Windows player* |
+| Spotify `sp_dc` cookie | Finding the song and reading its lyrics |
 
-**Create the Spotify app** (only once):
-
-1. Go to the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and click *Create app*.
-2. Pick any name and description.
-3. Set the *Redirect URI* to exactly `http://127.0.0.1:8888/callback` (the **Copy redirect URI** button in *Accounts* copies it for you).
-4. Tick only **Web API** and save.
-5. Copy the *Client ID* and *Client Secret* from its settings.
-
-The first time you turn on **Sharing** (bottom left), your browser opens so you can let your app read what's playing. It only asks for two read-only permissions.
+Then turn on **Sharing** (bottom left).
 
 ## Settings
 
@@ -79,6 +70,7 @@ The first time you turn on **Sharing** (bottom left), your browser opens so you 
 | Instrumental parts | `♪` | Shown during the parts of a song without lyrics. Empty = blank status |
 | When Spotify is paused | *(empty)* | Empty = your usual status comes back |
 | Lyrics offset | `+0.3 s` | Fixes lyrics running early or late |
+| Search extra lyrics on LRCLIB | On | Looks the song up on LRCLIB when Spotify has no synced lyrics for it |
 | Show two lines at once | Off | Sends lines in pairs as one status, joined by a separator (`-` by default) |
 | Stop if Discord rate-limits me | On | Stops at the first 429 |
 | Check for updates automatically | On | When Lyricat opens and every 6 hours; nothing installs without your click |
@@ -87,16 +79,15 @@ The first time you turn on **Sharing** (bottom left), your browser opens so you 
 | Who peeks over the card | Ninu by Dracani | Ninu by Dracani or Ninu Concept |
 | Ninu dances to the music | On | Ninu by Dracani moves her ears to the beat, and her head and paws too on high-energy songs |
 | Fastest dance | `160 BPM` | Songs faster than this are danced at half speed (the BPM heart keeps the real tempo) |
-| Follow only the Windows player *(experimental)* | Off | Needs no Client ID or Client Secret. The song, its timing and its cover come from Windows; only follows Spotify on this PC |
 | Reduce motion | Off | Stops the BPM heart and the sliding bars (Ninu's dance has its own switch) |
 
 Settings save and apply instantly, even while it's running. They live in `%APPDATA%\Kiisum!\Lyricat`.
 
 ## How it works
 
-1. **Windows' media controls** say when the song changes, when it's paused and how far in you are. The **official Spotify API**, through your own app, is only asked which song it is when it changes. If nothing is playing on this PC, it's asked every 30-60 seconds in case you're listening on another device.
-2. A hidden, private **WebView2** (the Edge engine built into Windows) opens `open.spotify.com` with your `sp_dc` cookie to get the web player's token, which is used to fetch the **synced lyrics**. Nothing from it is saved to disk.
-   With *Follow only the Windows player*, the official API isn't used at all: the song is looked up by title and artist with that same token to find its lyrics.
+1. **Windows' media controls** say which song is playing, when it's paused, how far in you are and what its cover looks like. The official Spotify API isn't used.
+2. A hidden, private **WebView2** (the Edge engine built into Windows) opens `open.spotify.com` with your `sp_dc` cookie to get the web player's token, which is used to look the song up by title and artist and fetch its **synced lyrics**. Nothing from it is saved to disk.
+   If Spotify has no synced lyrics for it, they're looked up on **LRCLIB** (you can turn this off in *Settings*).
 3. Every few seconds, the current line becomes your **Discord custom status**.
 4. For the dance, the song's tempo comes from Spotify and the exact beat from the sound your PC is playing (Windows loopback, like a music visualizer). Nothing is recorded or saved.
 
@@ -104,10 +95,9 @@ Settings save and apply instantly, even while it's running. They live in `%APPDA
 
 - **"Invalid Discord token (401)"**: your token expired (for example, you changed your password). Paste a new one in *Accounts*.
 - **"Spotify returned an anonymous token"**: your `sp_dc` cookie expired or is wrong. Copy it again.
-- **"Spotify login failed"**: double-check the Client ID, Client Secret and Redirect URI of your Spotify app.
 - **"Stopped: Discord answered 429"**: you were changing your status too fast. Wait a bit and move the slider towards *Safe*.
 - **"Spotify answered 429"**: Spotify wants fewer requests. Lyricat waits as long as it asks and goes on by itself.
-- **It always says "meow"**: that song has no synced lyrics on Spotify.
+- **It always says "meow"**: that song has no synced lyrics on Spotify or LRCLIB.
 
 ## Build it yourself
 

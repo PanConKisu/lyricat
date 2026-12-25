@@ -27,10 +27,10 @@ public partial class MainWindow : Window
     static readonly (string Key, string Label, bool Secret, string Help)[] SecretFieldInfo =
     [
         (Secrets.DiscordToken, "Discord token", true,
-            "1. Open https://discord.com in your browser.\n2. Press F12 → Network tab.\n3. Type 'api' in the filter and switch channels.\n" +
+            "1. Open discord.com/app in your browser.\n2. Press F12 → Network tab.\n3. Type 'api' in the filter and switch channels.\n" +
             "4. Click a request → Headers → copy 'authorization'.\n\nNever share it: it gives full access to your account."),
         (Secrets.SpDc, "Spotify sp_dc cookie", true,
-            "1. Open https://spotify.com in your browser, logged in.\n2. Press F12 → Application → Cookies → https://spotify.com.\n" +
+            "1. Open open.spotify.com in your browser, logged in.\n2. Press F12 → Application → Cookies → open.spotify.com.\n" +
             "3. Type 'sp_dc' in the filter box to find it fast.\n4. Copy its value.\n\nUsed to read the lyrics. Never share it."),
     ];
 

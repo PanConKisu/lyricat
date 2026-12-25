@@ -42,11 +42,14 @@ public interface IPlaybackSource
     StateTask ReadAsync(CancellationToken ct);
 }
 
+// Follows the player through Windows. The one thing Windows doesn't know is the song's ID,
+// so it's looked up by name to get the lyrics.
 public sealed class WindowsTracker(
     ILocalPlayer windows, FindFunc find, LogAction log) : IPlaybackSource
 {
     static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(0.7);
     static readonly TimeSpan NetworkRetry = TimeSpan.FromSeconds(10);
+    // Windows can still have the previous cover for a moment after the title changes.
     static readonly TimeSpan[] CoverReads = new[] { TimeSpan.Zero, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(4) };
 
     readonly Dictionary<string, SongCandidate> _known = new();
@@ -70,7 +73,7 @@ public sealed class WindowsTracker(
             _coverReads = 0;
             _settled = _nextSearch = now + SettleTime;
         }
-        if (SettleTime > now - _settled && _settled > now) return new(null, Pending: local.IsPlaying);
+        if (now < _settled) return new(null, Pending: local.IsPlaying);
 
         if (CoverReads.Length > _coverReads && now >= _settled + CoverReads[_coverReads])
         {
@@ -92,7 +95,7 @@ public sealed class WindowsTracker(
             _searched = true;
             if (_song is null)
             {
-                log($"Couldn't find \"{local.Title}\" on Spotify, checking fallback lyrics...");
+                log($"Couldn't find \"{local.Title}\" on Spotify.");
                 return;
             }
             if (_known.Count > 500) _known.Clear();

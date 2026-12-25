@@ -17,10 +17,11 @@ namespace LyricsStatus.Services;
 
 public sealed partial class LrclibLyrics(HttpClient http)
 {
-    static readonly string Host = "lrclib" + ".net";
-    static readonly string ExactUrl = "https://" + Host + "/api/get";
-    static readonly string SearchUrl = "https://" + Host + "/api/search";
+    const string ExactUrl = "https://lrclib.net/api/get";
+    const string SearchUrl = "https://lrclib.net/api/search";
     const int CloseMs = 2500;
+    // The status waits for this answer, so a slow LRCLIB can't be allowed to hold it for long.
+    static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(8);
 
     readonly LyricsDict _cache = new();
 
@@ -34,10 +35,12 @@ public sealed partial class LrclibLyrics(HttpClient http)
         if (title.Length == 0 || artist.Length == 0) return Remember(key, Array.Empty<LyricLine>());
 
         var isInstrumental = IsInstrumentalVersion(title);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(MaxWait);
 
         try
         {
-            var exact = await TryExactAsync(title, artist, song.DurationMs, isInstrumental, ct);
+            var exact = await TryExactAsync(title, artist, song.DurationMs, isInstrumental, limit.Token);
             if (exact is { Count: > 0 }) return Remember(key, exact);
 
             if (!isInstrumental)
@@ -45,11 +48,11 @@ public sealed partial class LrclibLyrics(HttpClient http)
                 var cleanTitle = SongMatch.CleanTitle(title);
                 if (!string.Equals(cleanTitle, title, StringComparison.OrdinalIgnoreCase))
                 {
-                    var cleanExact = await TryExactAsync(cleanTitle, artist, song.DurationMs, false, ct);
+                    var cleanExact = await TryExactAsync(cleanTitle, artist, song.DurationMs, false, limit.Token);
                     if (cleanExact is { Count: > 0 }) return Remember(key, cleanExact);
                 }
 
-                var searched = await TrySearchAsync(song, cleanTitle, artist, ct);
+                var searched = await TrySearchAsync(song, cleanTitle, artist, limit.Token);
                 if (searched is { Count: > 0 }) return Remember(key, searched);
             }
         }
@@ -58,8 +61,14 @@ public sealed partial class LrclibLyrics(HttpClient http)
             log($"LRCLIB: {e.Message}");
             return Array.Empty<LyricLine>();
         }
-        catch (Exception e) when (e is JsonException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            log("LRCLIB took too long to answer.");
+            return Array.Empty<LyricLine>();
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            log("LRCLIB sent an answer that makes no sense.");
             return Array.Empty<LyricLine>();
         }
 
@@ -74,7 +83,8 @@ public sealed partial class LrclibLyrics(HttpClient http)
         var url = $"{ExactUrl}?artist_name={Uri.EscapeDataString(artist)}&track_name={Uri.EscapeDataString(title)}"
                 + (durationMs > 0 ? $"&duration={Math.Round(durationMs / 1000.0)}" : "");
         using var res = await http.GetAsync(url, ct);
-        if (res.StatusCode == HttpStatusCode.NotFound || !res.IsSuccessStatusCode) return null;
+        if (res.StatusCode == HttpStatusCode.NotFound) return null;
+        res.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
         return ReadSynced(doc.RootElement, durationMs, wantInstrumental);
@@ -84,7 +94,7 @@ public sealed partial class LrclibLyrics(HttpClient http)
     {
         var url = $"{SearchUrl}?track_name={Uri.EscapeDataString(cleanTitle)}&artist_name={Uri.EscapeDataString(artist)}";
         using var res = await http.GetAsync(url, ct);
-        if (!res.IsSuccessStatusCode) return null;
+        res.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
