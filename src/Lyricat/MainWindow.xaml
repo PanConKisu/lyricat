@@ -18,65 +18,65 @@
 
         <Border Background="{StaticResource RailBg}" MouseLeftButtonDown="DragArea_MouseDown">
             <Grid>
-            <Canvas IsHitTestVisible="False" Opacity="0.07">
-                <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="34" Canvas.Top="540"><Path.RenderTransform><RotateTransform Angle="-18" /></Path.RenderTransform></Path>
-                <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="74" Canvas.Top="498"><Path.RenderTransform><RotateTransform Angle="12" /></Path.RenderTransform></Path>
-                <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="44" Canvas.Top="448"><Path.RenderTransform><RotateTransform Angle="-14" /></Path.RenderTransform></Path>
-                <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="86" Canvas.Top="404"><Path.RenderTransform><RotateTransform Angle="16" /></Path.RenderTransform></Path>
-                <Path Style="{StaticResource PawPrint}" Width="40" Canvas.Left="168" Canvas.Top="300"><Path.RenderTransform><RotateTransform Angle="24" /></Path.RenderTransform></Path>
-            </Canvas>
-            <DockPanel Margin="18,22,18,18">
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,28">
-                    <Image Source="/Assets/icon.png" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock Text="Lyricat" FontFamily="{StaticResource DisplayFont}" FontSize="21" Margin="12,0,0,0"
-                               FontWeight="SemiBold" Foreground="{StaticResource Deep}" VerticalAlignment="Center" />
-                </StackPanel>
+                <Canvas IsHitTestVisible="False" Opacity="0.07">
+                    <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="34" Canvas.Top="540"><Path.RenderTransform><RotateTransform Angle="-18" /></Path.RenderTransform></Path>
+                    <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="74" Canvas.Top="498"><Path.RenderTransform><RotateTransform Angle="12" /></Path.RenderTransform></Path>
+                    <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="44" Canvas.Top="448"><Path.RenderTransform><RotateTransform Angle="-14" /></Path.RenderTransform></Path>
+                    <Path Style="{StaticResource PawPrint}" Width="26" Canvas.Left="86" Canvas.Top="404"><Path.RenderTransform><RotateTransform Angle="16" /></Path.RenderTransform></Path>
+                    <Path Style="{StaticResource PawPrint}" Width="40" Canvas.Left="168" Canvas.Top="300"><Path.RenderTransform><RotateTransform Angle="24" /></Path.RenderTransform></Path>
+                </Canvas>
+                <DockPanel Margin="18,22,18,18">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,28">
+                        <Image Source="/Assets/icon.png" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Text="Lyricat" FontFamily="{StaticResource DisplayFont}" FontSize="21" Margin="12,0,0,0"
+                                   FontWeight="SemiBold" Foreground="{StaticResource Deep}" VerticalAlignment="Center" />
+                    </StackPanel>
 
-                <StackPanel DockPanel.Dock="Bottom">
-                    <Button x:Name="ShareToggle" Style="{StaticResource ShareButton}" Click="ShareToggle_Click"
-                            Margin="0,0,0,14" ToolTip="Turn lyric sharing on or off">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="ShareText" Text="Not sharing" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Text}" Margin="2,0,8,0" VerticalAlignment="Center" />
-                            <Border x:Name="ShareTrack" Grid.Column="1" Width="38" Height="22" CornerRadius="11"
-                                    VerticalAlignment="Center">
-                                <Border.Background>
-                                    <SolidColorBrush x:Name="ShareTrackColor" Color="#FF6F85" />
-                                </Border.Background>
-                                <Ellipse x:Name="ShareKnob" Width="16" Height="16" Fill="White" HorizontalAlignment="Left"
-                                         Margin="3,0">
-                                    <Ellipse.RenderTransform>
-                                        <TranslateTransform x:Name="ShareKnobMove" X="0" />
-                                    </Ellipse.RenderTransform>
-                                </Ellipse>
-                            </Border>
-                        </Grid>
-                    </Button>
-                    <Button x:Name="UpdateButton" Style="{StaticResource PrimaryButton}" Visibility="Collapsed"
-                            Click="Update_Click" Margin="0,0,0,12" Padding="12,9">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" Foreground="White" Margin="0,0,8,0" />
-                            <TextBlock x:Name="UpdateText" Text="Update available" Foreground="White" />
-                        </StackPanel>
-                    </Button>
-                    <TextBlock x:Name="VersionText" Text="v2.0.0" FontSize="11" Foreground="{StaticResource Faint}" Margin="8,0,0,0" />
-                </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <Button x:Name="ShareToggle" Style="{StaticResource ShareButton}" Click="ShareToggle_Click"
+                                Margin="0,0,0,14" ToolTip="Turn lyric sharing on or off">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ShareText" Text="Not sharing" FontSize="14" FontWeight="SemiBold"
+                                           Foreground="{StaticResource Text}" Margin="2,0,8,0" VerticalAlignment="Center" />
+                                <Border x:Name="ShareTrack" Grid.Column="1" Width="38" Height="22" CornerRadius="11"
+                                        VerticalAlignment="Center">
+                                    <Border.Background>
+                                        <SolidColorBrush x:Name="ShareTrackColor" Color="#FF6F85" />
+                                    </Border.Background>
+                                    <Ellipse x:Name="ShareKnob" Width="16" Height="16" Fill="White" HorizontalAlignment="Left"
+                                             Margin="3,0">
+                                        <Ellipse.RenderTransform>
+                                            <TranslateTransform x:Name="ShareKnobMove" X="0" />
+                                        </Ellipse.RenderTransform>
+                                    </Ellipse>
+                                </Border>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="UpdateButton" Style="{StaticResource PrimaryButton}" Visibility="Collapsed"
+                                Click="Update_Click" Margin="0,0,0,12" Padding="12,9">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" Foreground="White" Margin="0,0,8,0" />
+                                <TextBlock x:Name="UpdateText" Text="Update available" Foreground="White" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="VersionText" Text="v2.0.0" FontSize="11" Foreground="{StaticResource Faint}" Margin="8,0,0,0" />
+                    </StackPanel>
 
-                <StackPanel>
-                    <RadioButton x:Name="NavNow" Style="{StaticResource NavButton}" Tag="&#xE8D6;" Content="Now playing"
-                                 GroupName="Nav" IsChecked="True" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavAccounts" Style="{StaticResource NavButton}" Tag="&#xE77B;" Content="Accounts"
-                                 GroupName="Nav" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Settings"
-                                 GroupName="Nav" Checked="Nav_Checked" />
-                    <RadioButton x:Name="NavAbout" Style="{StaticResource NavButton}" Tag="&#xE946;" Content="About"
-                                 GroupName="Nav" Checked="Nav_Checked" />
-                </StackPanel>
-            </DockPanel>
+                    <StackPanel>
+                        <RadioButton x:Name="NavNow" Style="{StaticResource NavButton}" Tag="&#xE8D6;" Content="Now playing"
+                                     GroupName="Nav" IsChecked="True" Checked="Nav_Checked" />
+                        <RadioButton x:Name="NavAccounts" Style="{StaticResource NavButton}" Tag="&#xE77B;" Content="Accounts"
+                                     GroupName="Nav" Checked="Nav_Checked" />
+                        <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Settings"
+                                     GroupName="Nav" Checked="Nav_Checked" />
+                        <RadioButton x:Name="NavAbout" Style="{StaticResource NavButton}" Tag="&#xE946;" Content="About"
+                                     GroupName="Nav" Checked="Nav_Checked" />
+                    </StackPanel>
+                </DockPanel>
             </Grid>
         </Border>
 
@@ -261,29 +261,29 @@
                                 </Grid>
                             </StackPanel>
 
-                        <StackPanel>
-                            <TextBlock Text="ON DISCORD" Style="{StaticResource Caption}" />
-                            <Border Margin="0,10,0,0" CornerRadius="16" Background="#1E1F22" Padding="12">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Grid Width="38" Height="38">
-                                            <Ellipse Fill="#4E5058" />
-                                            <Ellipse x:Name="Avatar" />
-                                            <Ellipse Width="12" Height="12" Fill="#23A55A" Stroke="#1E1F22" StrokeThickness="2.5"
-                                                     HorizontalAlignment="Right" VerticalAlignment="Bottom" />
-                                        </Grid>
-                                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock x:Name="DiscordName" Text="You" FontWeight="SemiBold" FontSize="14" Foreground="White" />
-                                            <TextBlock x:Name="DiscordUser" Text="not connected yet" FontSize="12" Foreground="#B5BAC1" />
+                            <StackPanel>
+                                <TextBlock Text="ON DISCORD" Style="{StaticResource Caption}" />
+                                <Border Margin="0,10,0,0" CornerRadius="16" Background="#1E1F22" Padding="12">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Grid Width="38" Height="38">
+                                                <Ellipse Fill="#4E5058" />
+                                                <Ellipse x:Name="Avatar" />
+                                                <Ellipse Width="12" Height="12" Fill="#23A55A" Stroke="#1E1F22" StrokeThickness="2.5"
+                                                         HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+                                            </Grid>
+                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="DiscordName" Text="You" FontWeight="SemiBold" FontSize="14" Foreground="White" />
+                                                <TextBlock x:Name="DiscordUser" Text="not connected yet" FontSize="12" Foreground="#B5BAC1" />
+                                            </StackPanel>
                                         </StackPanel>
+                                        <Border Margin="0,10,0,0" CornerRadius="10" Background="#2B2D31" Padding="10,7">
+                                            <TextBlock x:Name="DiscordStatus" Text="Your status will show up here" FontSize="13"
+                                                       Foreground="#DBDEE1" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" />
+                                        </Border>
                                     </StackPanel>
-                                    <Border Margin="0,10,0,0" CornerRadius="10" Background="#2B2D31" Padding="10,7">
-                                        <TextBlock x:Name="DiscordStatus" Text="Your status will show up here" FontSize="13"
-                                                   Foreground="#DBDEE1" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" />
-                                    </Border>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </DockPanel>
                     </Border>
                 </Grid>
@@ -306,19 +306,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE74E;" Style="{StaticResource Icon}" Foreground="White" Margin="0,0,8,0" />
                                 <TextBlock Text="Save &amp; check" Foreground="White" />
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource SoftButton}" Click="OpenDashboard_Click" Margin="10,0,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE8A7;" Style="{StaticResource Icon}" Foreground="{StaticResource Deep}" Margin="0,0,8,0" />
-                                <TextBlock Text="Open Spotify dashboard" Foreground="{StaticResource Deep}" />
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource SoftButton}" Click="CopyRedirect_Click" Margin="10,0,0,0"
-                                ToolTip="http://127.0.0.1:8888/callback">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" Foreground="{StaticResource Deep}" Margin="0,0,8,0" />
-                                <TextBlock Text="Copy redirect URI" Foreground="{StaticResource Deep}" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -404,6 +391,14 @@
                                     <TextBlock Text="Leave it empty to bring your normal status back while paused." Style="{StaticResource Hint}" />
                                 </StackPanel>
                             </Grid>
+                            <CheckBox x:Name="FallbackLrclib" Style="{StaticResource Switch}" Margin="0,16,0,0"
+                                      Checked="Setting_Changed" Unchecked="Setting_Changed">
+                                <StackPanel>
+                                    <TextBlock Text="Search extra lyrics on LRCLIB" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                               Text="When Spotify doesn't have synced lyrics for a song, look them up on LRCLIB using the song's title, artist and length." />
+                                </StackPanel>
+                            </CheckBox>
                         </StackPanel>
                     </Border>
 
@@ -479,6 +474,7 @@
                             </CheckBox>
                         </StackPanel>
                     </Border>
+
                     <Border Style="{StaticResource Card}" Margin="0,14,0,0">
                         <StackPanel>
                             <TextBlock Text="Misc" FontSize="15" FontWeight="SemiBold" />
@@ -524,19 +520,7 @@
                             </CheckBox>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}" Margin="0,14,0,0">
-                        <StackPanel>
-                            <TextBlock Text="Experimental" FontSize="15" FontWeight="SemiBold" />
-                            <CheckBox x:Name="WindowsOnly" Style="{StaticResource Switch}" Margin="0,14,0,0"
-                                      Checked="WindowsOnly_Changed" Unchecked="WindowsOnly_Changed">
-                                <StackPanel>
-                                    <TextBlock Text="Follow only the Windows player" FontSize="13" FontWeight="SemiBold" />
-                                    <TextBlock FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
-                                               Text="No Client ID or Client Secret needed: the song, its timing and its cover come from Windows, and your sp_dc cookie finds the lyrics. Only follows Spotify on this PC, and once in a while it may pick another version of a song." />
-                                </StackPanel>
-                            </CheckBox>
-                        </StackPanel>
-                    </Border>
+
                     <Button Style="{StaticResource SoftButton}" HorizontalAlignment="Left" Margin="0,14,0,0"
                             Content="Reset to defaults" Click="ResetSettings_Click" />
                 </StackPanel>

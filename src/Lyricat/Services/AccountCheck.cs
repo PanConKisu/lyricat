@@ -1,6 +1,6 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
+using System;
+using System.Net.Http;
+using System.Threading.Tasks;
 
 namespace LyricsStatus.Services;
 
@@ -29,25 +29,6 @@ public static class AccountCheck
         catch (SpotifyAuthException e) when (e.Message.Contains("anonymous"))
         {
             return new(false, null, "An invalid cookie was provided.");
-        }
-        catch (Exception) { return new(false, null, "Couldn't reach Spotify to check it."); }
-    }
-
-    public static async Task<CheckResult> SpotifyAppAsync(HttpClient http, string clientId, string clientSecret)
-    {
-        try
-        {
-            using var req = new HttpRequestMessage(HttpMethod.Post, "https://accounts.spotify.com/api/token")
-            {
-                Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "client_credentials" }),
-            };
-            req.Headers.Authorization = new AuthenticationHeaderValue("Basic",
-                Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{clientSecret}")));
-            using var res = await http.SendAsync(req);
-            if (res.IsSuccessStatusCode) return new(true, null, null);
-            if (res.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
-                return new(false, null, "Invalid Client ID or Client Secret.");
-            return new(false, null, $"Spotify answered {(int)res.StatusCode} when checking it.");
         }
         catch (Exception) { return new(false, null, "Couldn't reach Spotify to check it."); }
     }

@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -38,11 +42,11 @@ public static class Paths
                 var target = Path.Combine(Data, Path.GetFileName(file));
                 try { if (!File.Exists(target)) File.Move(file, target); } catch (IOException) { }
             }
-            try { Directory.Delete(oldData); } catch (IOException) { /* not empty: leave it */ }
+            try { Directory.Delete(oldData); } catch (IOException) { }
         }
         var oldLocal = Path.Combine(LocalRoot, AppName);
         if (Directory.Exists(oldLocal))
-            try { Directory.Delete(oldLocal, recursive: true); } catch (Exception) { /* in use: next time */ }
+            try { Directory.Delete(oldLocal, recursive: true); } catch (Exception) { }
     }
 
     public static string Config => Path.Combine(Data, "config.json");
@@ -69,7 +73,7 @@ public sealed class Settings
     [JsonPropertyName("reduce_motion")] public bool ReduceMotion { get; set; }
     [JsonPropertyName("share_on_startup")] public bool ShareOnStartup { get; set; } = true;
     [JsonPropertyName("tray_hint_shown")] public bool TrayHintShown { get; set; }
-    [JsonPropertyName("windows_only")] public bool WindowsOnly { get; set; }
+    [JsonPropertyName("fallback_lrclib")] public bool FallbackLrclib { get; set; } = true;
     [JsonPropertyName("accepted_disclaimer")] public bool AcceptedDisclaimer { get; set; }
 
     public const double MinInterval = 1.0, MaxInterval = 10.0;
@@ -93,7 +97,7 @@ public sealed class Settings
             if (File.Exists(Paths.Config))
                 return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Config), Options) ?? new()).Normalized();
         }
-        catch (Exception) { /* broken file: fall back to defaults */ }
+        catch (Exception) { }
         return new Settings();
     }
 
@@ -135,10 +139,8 @@ public static class Secrets
     public const string ClientSecret = "spotify_client_secret";
     public const string RefreshToken = "spotify_refresh_token";
 
-    public static readonly string[] UserFields = [DiscordToken, SpDc, ClientId, ClientSecret];
-
-    // Following only the Windows player needs no Spotify app of your own.
-    public static bool IsNeeded(string name, bool windowsOnly) => !windowsOnly || name is not (ClientId or ClientSecret);
+    public static readonly string[] UserFields = new string[] { DiscordToken, SpDc };
+    public static readonly string[] LegacyFields = new string[] { ClientId, ClientSecret, RefreshToken };
 
     const int CRED_TYPE_GENERIC = 1;
     const int CRED_PERSIST_LOCAL_MACHINE = 2;
@@ -226,43 +228,52 @@ public static class Secrets
         }
     }
 
-    public static bool HasAll(bool windowsOnly) =>
-        UserFields.All(f => !IsNeeded(f, windowsOnly) || Get(f).Length > 0);
+    public static bool HasAll() => UserFields.All(f => Get(f).Length > 0);
 
     public static void MigrateLegacy()
     {
         var old = Paths.LegacyAppName;
-        foreach (var name in UserFields.Append(RefreshToken))
+        foreach (var name in UserFields)
         {
             if (Get(name).Length > 0) continue;
+
             string? secret = null, legacyTarget = null;
             foreach (var target in new[] { $"{old}:{name}", $"{name}@{old}" })
             {
                 secret = ReadRaw(target).Secret;
-                if (!string.IsNullOrEmpty(secret)) { legacyTarget = target; break; }
+                if (!string.IsNullOrEmpty(secret))
+                {
+                    legacyTarget = target;
+                    break;
+                }
             }
+
             if (string.IsNullOrEmpty(secret))
             {
                 var (user, bare) = ReadRaw(old);
-                if (user == name) { secret = bare; legacyTarget = old; }
+                if (user == name)
+                {
+                    secret = bare;
+                    legacyTarget = old;
+                }
             }
+
             if (string.IsNullOrEmpty(secret) || legacyTarget is null) continue;
+
             Set(name, secret);
-            if (Get(name) == secret.Trim()) CredDelete(legacyTarget, CRED_TYPE_GENERIC, 0);
+            if (Get(name) == secret.Trim())
+                CredDelete(legacyTarget, CRED_TYPE_GENERIC, 0);
         }
 
         foreach (var file in new[] { Path.Combine(Paths.LegacyData, ".spotify_oauth.json") })
         {
             try
             {
-                if (!File.Exists(file)) continue;
-                using var doc = JsonDocument.Parse(File.ReadAllText(file));
-                if (Get(RefreshToken).Length == 0 &&
-                    doc.RootElement.TryGetProperty("refresh_token", out var rt) && rt.GetString() is { Length: > 0 } token)
-                    Set(RefreshToken, token);
-                if (Get(RefreshToken).Length > 0) File.Delete(file);
+                if (File.Exists(file)) File.Delete(file);
             }
-            catch (Exception) { /* leave it */ }
+            catch (Exception)
+            {
+            }
         }
     }
 }

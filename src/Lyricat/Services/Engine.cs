@@ -32,8 +32,8 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
         try
         {
             var spDc = Secrets.Get(Secrets.SpDc);
-            var windowsOnly = settings().WindowsOnly;
             discord = new DiscordClient(http, Secrets.Get(Secrets.DiscordToken));
+            var lrclib = new LrclibLyrics(http);
 
             Log("Connecting to Discord...");
             var me = await discord.GetMeAsync(ct);
@@ -41,19 +41,9 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             Emit(new ConnectedEvent(me));
 
             Log("Connecting to Spotify...");
-            IPlaybackSource tracker;
-            if (windowsOnly)
-                tracker = new WindowsTracker(player, (song, stop) => lyrics.FindAsync(song, spDc, Log, stop), Log);
-            else
-            {
-                var spotify = new SpotifyApi(http, Secrets.Get(Secrets.ClientId), Secrets.Get(Secrets.ClientSecret));
-                await spotify.EnsureLoginAsync(Log, ct);
-                tracker = new PlaybackTracker(player, spotify, Log);
-            }
+            var tracker = new WindowsTracker(player, (song, stop) => lyrics.FindAsync(song, spDc, Log, stop), Log);
             await lyrics.EnsureTokenAsync(spDc);
-            Log(windowsOnly
-                ? "All connected, using only the Windows player. Play something on Spotify on this PC!"
-                : "All connected. Play something on Spotify!");
+            Log("All connected. Play something on Spotify on this PC!");
             Emit(new ReadyEvent());
 
             var state = new PlaybackState(null);
@@ -110,9 +100,15 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                     lastLineKey = null;
                     songChanges = 0;
                     songSeconds = 0;
-                    lines = playback.HasId ? await lyrics.GetAsync(playback.Id, spDc, Log, ct) : [];
+                    var source = "Spotify";
+                    lines = playback.HasId ? await lyrics.GetAsync(playback.Id, spDc, Log, ct) : Array.Empty<LyricLine>();
+                    if (lines.Count == 0 && settings().FallbackLrclib)
+                    {
+                        lines = await lrclib.GetAsync(playback, Log, ct);
+                        if (lines.Count > 0) source = "LRCLIB";
+                    }
                     Log(lines.Count > 0
-                        ? $"♫ {playback.Title} — {playback.Artist} ({lines.Count} lines)"
+                        ? $"♫ {playback.Title} — {playback.Artist} ({lines.Count} lines via {source})"
                         : $"♫ {playback.Title} — {playback.Artist} (no synced lyrics)");
                     Emit(new TrackEvent(playback, lines));
 
