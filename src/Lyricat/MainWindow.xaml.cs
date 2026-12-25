@@ -32,11 +32,11 @@ public partial class MainWindow : Window
         (Secrets.SpDc, "Spotify sp_dc cookie", true,
             "1. Open open.spotify.com in your browser, logged in.\n2. Press F12 → Application → Cookies → open.spotify.com.\n" +
             "3. Type 'sp_dc' in the filter box to find it fast.\n4. Copy its value.\n\nUsed to read the lyrics. Never share it."),
-        (Secrets.ClientId, "Spotify app Client ID", false,
-            "1. Create an app at developer.spotify.com/dashboard.\n2. Tick only 'Web API'.\n" +
-            "3. Redirect URI: http://127.0.0.1:8888/callback\n   (the 'Copy redirect URI' button copies it for you)\n4. Copy the Client ID from its settings."),
-        (Secrets.ClientSecret, "Spotify app Client Secret", true,
-            "In your Spotify app's settings, click 'View client secret' and copy it."),
+        (Secrets.ClientId, "Spotify app Client ID (optional)", false,
+            "Not required anymore — Lyricat reads your track directly from Windows."),
+        (Secrets.ClientSecret, "Spotify app Client Secret (optional)", true,
+            "Not required anymore — Lyricat reads your track directly from Windows."),
+
     ];
 
     static readonly HttpClient Http = CreateHttp();
@@ -786,12 +786,13 @@ public partial class MainWindow : Window
             field.Committed = field.Value;
             field.Edited = false;
         }
-        var missing = SecretFieldInfo.Where(f => Secrets.Get(f.Key).Length == 0).Select(f => f.Label).ToList();
+        var missing = SecretFieldInfo.Where(f => Secrets.RequiredFields.Contains(f.Key) && Secrets.Get(f.Key).Length == 0).Select(f => f.Label).ToList();
         AccountsResult.Text = missing.Count > 0 ? "Saved. Still missing: " + string.Join(", ", missing) + "." : "Saved. Checking...";
         if (missing.Count > 0) ShowMissingGuides();
 
         var checks = await Task.WhenAll(
-            CheckAsync(Secrets.DiscordToken), CheckAsync(Secrets.SpDc), CheckAsync(Secrets.ClientSecret));
+            CheckAsync(Secrets.DiscordToken), CheckAsync(Secrets.SpDc));
+
         foreach (var (result, fields) in checks)
             if (result is { Ok: true })
                 foreach (var field in fields)
@@ -811,7 +812,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
             ClearGuides();
-            var missing = _fields.Values.Where(f => f.Value.Length == 0).ToList();
+            var missing = _fields.Values.Where(f => Secrets.RequiredFields.Contains(f.Key) && f.Value.Length == 0).ToList();
             if (missing.Count == 0) return;
             for (var i = 0; i < missing.Count; i++) DrawArrow(missing[i], i * 0.14);
             ShowGuideText(missing.Count == 1 ? "This one is missing!" : "These are missing!", 0.3);

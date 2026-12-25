@@ -32,7 +32,6 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
         try
         {
             var spDc = Secrets.Get(Secrets.SpDc);
-            var spotify = new SpotifyApi(http, Secrets.Get(Secrets.ClientId), Secrets.Get(Secrets.ClientSecret));
             discord = new DiscordClient(http, Secrets.Get(Secrets.DiscordToken));
 
             Log("Connecting to Discord...");
@@ -40,18 +39,17 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             original = await discord.GetStatusAsync(ct);
             Emit(new ConnectedEvent(me));
 
-            Log("Connecting to Spotify...");
-            await spotify.EnsureLoginAsync(Log, ct);
+            Log("Connecting to Spotify web player...");
             await lyrics.EnsureTokenAsync(spDc);
             Log("All connected. Play something on Spotify!");
             Emit(new ReadyEvent());
 
-            var tracker = new PlaybackTracker(player, spotify, Log);
-            var state = new PlaybackState(null);
+            Playback? playback = null;
             var nextRead = DateTime.MinValue;
-            string? trackId = null, lastSent = null;
+            string? trackId = null, lastSent = null, lastLocalKey = null;
+            TrackMatch? currentMatch = null;
             (int, int, int)? lastLineKey = null;
-            IReadOnlyList<LyricLine> lines = [];
+            IReadOnlyList<LyricLine> lines = Array.Empty<LyricLine>();
             var nextAllowed = DateTime.MinValue;
             var songChanges = 0;
             var songSeconds = 0.0;
@@ -61,7 +59,7 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             while (!ct.IsCancellationRequested)
             {
                 var now = DateTime.UtcNow;
-                if (state.Playback is { IsPlaying: true }) songSeconds += (now - lastTick).TotalSeconds;
+                if (playback is { IsPlaying: true }) songSeconds += (now - lastTick).TotalSeconds;
                 lastTick = now;
                 if (now >= nextStats)
                 {
@@ -70,16 +68,42 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                 }
                 if (now >= nextRead)
                 {
-                    state = await tracker.ReadAsync(ct);
+                    var local = await player.ReadAsync(ct);
                     nextRead = DateTime.UtcNow + ReadEvery;
-                    if (state.Playback is not null) Emit(new PlaybackEvent(state.Playback));
+                    if (local is not null)
+                    {
+                        if (local.Key != lastLocalKey)
+                        {
+                            lastLocalKey = local.Key;
+                            try
+                            {
+                                currentMatch = await lyrics.FindTrackAsync(local, spDc, Log, ct);
+                            }
+                            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException)
+                            {
+                                currentMatch = null;
+                            }
+                        }
+
+                        var resolvedId = currentMatch?.Id ?? $"local:{local.Key}";
+                        playback = new Playback(
+                            resolvedId,
+                            local.Title,
+                            local.Artist,
+                            currentMatch?.CoverUrl,
+                            (int)(local.Position * 1000),
+                            local.DurationMs,
+                            local.IsPlaying,
+                            local.ReadAt);
+                        Emit(new PlaybackEvent(playback));
+                    }
+                    else if (playback is not null)
+                    {
+                        playback = playback with { IsPlaying = false, FetchedAt = now };
+                        Emit(new PlaybackEvent(playback));
+                    }
                 }
-                var playback = state.Playback;
-                if (state.Pending)
-                {
-                    await Task.Delay(150, ct);
-                    continue;
-                }
+
 
                 var s = settings();
                 if (playback is not { IsPlaying: true })

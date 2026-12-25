@@ -134,7 +134,8 @@ public static class Secrets
     public const string ClientSecret = "spotify_client_secret";
     public const string RefreshToken = "spotify_refresh_token";
 
-    public static readonly string[] UserFields = [DiscordToken, SpDc, ClientId, ClientSecret];
+    public static readonly string[] RequiredFields = new string[] { DiscordToken, SpDc };
+    public static readonly string[] UserFields = new string[] { DiscordToken, SpDc, ClientId, ClientSecret };
 
     const int CRED_TYPE_GENERIC = 1;
     const int CRED_PERSIST_LOCAL_MACHINE = 2;
@@ -222,7 +223,7 @@ public static class Secrets
         }
     }
 
-    public static bool HasAll() => UserFields.All(f => Get(f).Length > 0);
+    public static bool HasAll() => RequiredFields.All(f => Get(f).Length > 0);
 
     public static void MigrateLegacy()
     {
