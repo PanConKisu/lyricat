@@ -13,7 +13,7 @@
     <RootNamespace>LyricsStatus</RootNamespace>
     <AssemblyName>Lyricat</AssemblyName>
     <Product>Lyricat</Product>
-    <Version>3.21.0</Version>
+    <Version>3.22.0</Version>
     <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
