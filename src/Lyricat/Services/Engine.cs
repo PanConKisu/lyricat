@@ -5,7 +5,7 @@ namespace LyricsStatus.Services;
 public abstract record EngineEvent;
 public sealed record ConnectedEvent(DiscordUser User) : EngineEvent;
 public sealed record ReadyEvent : EngineEvent;
-public sealed record TrackEvent(Playback Playback, IReadOnlyList<LyricLine> Lines) : EngineEvent;
+public sealed record TrackEvent(Playback Playback, IReadOnlyList<LyricLine> Lines, string? Source = null) : EngineEvent;
 public sealed record PlaybackEvent(Playback Playback) : EngineEvent;
 public sealed record LineEvent(int Index, int GroupStart, int GroupEnd, string StatusText) : EngineEvent;
 public sealed record StatusEvent(string Text) : EngineEvent;
@@ -18,6 +18,7 @@ public sealed record StoppedEvent(string? Error) : EngineEvent;
 public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer player)
 {
     static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(0.5);
+    static readonly TimeSpan TrackDebounce = TimeSpan.FromSeconds(1.2);
 
     public event Action<EngineEvent>? Changed;
     void Emit(EngineEvent e) => Changed?.Invoke(e);
@@ -49,9 +50,12 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             var state = new PlaybackState(null);
             var nextRead = DateTime.MinValue;
             string? trackId = null, lastSent = null;
+            Playback? lastPlayback = null;
             (int, int, int)? lastLineKey = null;
+            var pausedShown = false;
             IReadOnlyList<LyricLine> lines = [];
             var nextAllowed = DateTime.MinValue;
+            var trackChangedAt = DateTime.MinValue;
             var songChanges = 0;
             var songSeconds = 0.0;
             var lastTick = DateTime.UtcNow;
@@ -85,18 +89,47 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                 {
                     if (lastSent is not null)
                     {
-                        await PausedAsync(discord, s, original, ct);
-                        lastSent = null;
-                        lastLineKey = null;
-                        Emit(new PausedEvent());
+                        if (!pausedShown)
+                        {
+                            pausedShown = true;
+                            lastLineKey = null;
+                            Emit(new PausedEvent());
+                        }
+                        if (DateTime.UtcNow >= nextAllowed)
+                        {
+                            try
+                            {
+                                await PausedAsync(discord, s, playback ?? lastPlayback, original, ct);
+                                lastSent = null;
+                                nextAllowed = DateTime.UtcNow.AddSeconds(s.UpdateInterval);
+                            }
+                            catch (RateLimitedException e) when (!s.StopOnRateLimit)
+                            {
+                                Log($"{e.Message}; waiting.");
+                                nextAllowed = DateTime.UtcNow.AddSeconds(Math.Max(e.RetryAfter, s.UpdateInterval));
+                            }
+                            catch (HttpRequestException e)
+                            {
+                                Log($"Network: {e.Message}");
+                                nextAllowed = DateTime.UtcNow.AddSeconds(3);
+                            }
+                        }
                     }
-                    await Task.Delay(500, ct);
+                    await Task.Delay(lastSent is null ? 500 : 150, ct);
                     continue;
                 }
 
+                if (pausedShown)
+                {
+                    pausedShown = false;
+                    if (lastSent is not null) Emit(new StatusEvent(DiscordClient.Clip(lastSent)));
+                }
+
+                lastPlayback = playback;
                 if (playback.Id != trackId)
                 {
                     trackId = playback.Id;
+                    trackChangedAt = DateTime.UtcNow;
                     lastLineKey = null;
                     songChanges = 0;
                     songSeconds = 0;
@@ -110,7 +143,7 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                     Log(lines.Count > 0
                         ? $"♫ {playback.Title} — {playback.Artist} ({lines.Count} lines via {source})"
                         : $"♫ {playback.Title} — {playback.Artist} (no synced lyrics)");
-                    Emit(new TrackEvent(playback, lines));
+                    Emit(new TrackEvent(playback, lines, lines.Count > 0 ? source : null));
 
                     var features = TrackFeatures.Unknown;
                     try { if (playback.HasId) features = await lyrics.GetFeaturesAsync(playback.Id, spDc, ct); }
@@ -120,10 +153,11 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                     Emit(new FeaturesEvent(features));
                 }
 
-                var index = IndexAt(lines, playback.PositionAt(DateTime.UtcNow) + s.LyricsOffset);
-                var current = index >= 0 ? LineFor(lines, index, s) : null;
+                var songPos = playback.PositionAt(DateTime.UtcNow) + s.LyricsOffset + SongOffsets.Get(playback);
+                var index = IndexAt(lines, songPos);
+                var current = index >= 0 ? LineFor(lines, index, s, playback) : null;
                 var text = StatusText(s, playback, current, lines.Count > 0);
-                var (groupStart, groupEnd) = GroupFor(lines, index, s);
+                var (groupStart, groupEnd) = GroupFor(lines, index, s, playback);
                 var lineKey = (index, groupStart, groupEnd);
                 if (lineKey != lastLineKey)
                 {
@@ -131,7 +165,13 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                     Emit(new LineEvent(index, groupStart, groupEnd, text));
                 }
 
-                if (text != lastSent && DateTime.UtcNow >= nextAllowed)
+                var skipShortPause = lines.Count > 0
+                    && (index < 0 || IsInstrumental(lines[index].Text))
+                    && lastSent is not null
+                    && ShouldSkipPause(lines, index, songPos, playback.DurationMs / 1000.0, s.UpdateInterval);
+
+                var debounced = lastSent is not null && DateTime.UtcNow - trackChangedAt < TrackDebounce;
+                if (!debounced && !skipShortPause && text != lastSent && DateTime.UtcNow >= nextAllowed)
                 {
                     try
                     {
@@ -187,14 +227,28 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
         }
     }
 
-    static async Task PausedAsync(DiscordClient discord, Settings s, JsonNode? original, CancellationToken ct)
+    static Task PausedAsync(DiscordClient discord, Settings s, Playback? p, JsonNode? original, CancellationToken ct) =>
+        string.IsNullOrWhiteSpace(s.PausedText)
+            ? discord.SetStatusAsync(original, ct)
+            : discord.SetTextAsync(PausedStatusText(s, p), s.Emoji, ct);
+
+    public static string PausedStatusText(Settings s, Playback? p) =>
+        p is null
+            ? s.PausedText.Replace("{title}", "").Replace("{artist}", "").Trim()
+            : s.PausedText.Replace("{title}", p.Title).Replace("{artist}", p.Artist);
+
+    public static bool ShouldSkipPause(IReadOnlyList<LyricLine> lines, int index, double position, double durationSec, double intervalSec)
     {
-        try
+        if (lines.Count == 0) return false;
+        if (index < 0) return lines[0].Time - position < intervalSec;
+        if (!IsInstrumental(lines[index].Text)) return false;
+
+        for (var i = index + 1; i < lines.Count; i++)
         {
-            if (string.IsNullOrWhiteSpace(s.PausedText)) await discord.SetStatusAsync(original, ct);
-            else await discord.SetTextAsync(s.PausedText, s.Emoji, ct);
+            if (!IsInstrumental(lines[i].Text))
+                return lines[i].Time - position < intervalSec;
         }
-        catch (HttpRequestException) { }
+        return durationSec > 0 && durationSec - position < intervalSec;
     }
 
     static int IndexAt(IReadOnlyList<LyricLine> lines, double position)
@@ -209,28 +263,42 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
     public static string Separator(Settings s) =>
         string.IsNullOrWhiteSpace(s.JoinSeparator) ? " " : $" {s.JoinSeparator.Trim()} ";
 
-    public static string LineFor(IReadOnlyList<LyricLine> lines, int index, Settings s)
+    public static string LineFor(IReadOnlyList<LyricLine> lines, int index, Settings s, Playback? p = null)
     {
         string Show(int i) => IsInstrumental(lines[i].Text) ? s.PauseText : lines[i].Text;
-        var (start, end) = GroupFor(lines, index, s);
-        return start == end ? Show(start) : Show(start) + Separator(s) + Show(end);
+        var (start, end) = GroupFor(lines, index, s, p);
+        var text = Show(start);
+        for (var i = start + 1; i <= end; i++) text += Separator(s) + Show(i);
+        return text;
     }
 
-    public static (int Start, int End) GroupFor(IReadOnlyList<LyricLine> lines, int index, Settings s)
+    public static (int Start, int End) GroupFor(IReadOnlyList<LyricLine> lines, int index, Settings s, Playback? p = null)
     {
         if (!s.JoinFastLines || index < 0) return (index, index);
-        var separator = Separator(s).Length;
         var i = 0;
         while (i < lines.Count)
         {
-            var join = i + 1 < lines.Count
-                && !IsInstrumental(lines[i].Text) && !IsInstrumental(lines[i + 1].Text)
-                && lines[i].Text.Length + separator + lines[i + 1].Text.Length <= 128;
-            var end = join ? i + 1 : i;
+            var end = i;
+            while (end - i < 2 && end + 1 < lines.Count
+                && lines[end + 1].Time - lines[i].Time < s.UpdateInterval
+                && CanJoin(lines, i, end + 1, s, p)) end++;
             if (index <= end) return (i, end);
             i = end + 1;
         }
         return (index, index);
+    }
+
+    static bool CanJoin(IReadOnlyList<LyricLine> lines, int start, int next, Settings s, Playback? p)
+    {
+        if (IsInstrumental(lines[start].Text) || IsInstrumental(lines[next].Text)) return false;
+        if (next + 1 < lines.Count && lines[next + 1].Time - lines[start].Time > Math.Max(8, s.UpdateInterval * 2.5)) return false;
+
+        var text = lines[start].Text;
+        for (var i = start + 1; i <= next; i++) text += Separator(s) + lines[i].Text;
+        var status = s.StatusFormat
+            .Replace("{title}", p?.Title ?? "").Replace("{artist}", p?.Artist ?? "")
+            .Replace("{line}", text);
+        return status.Length <= 128;
     }
 
     public static string StatusText(Settings s, Playback p, string? line, bool hasLyrics)

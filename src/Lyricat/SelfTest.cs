@@ -30,12 +30,12 @@ public static class SelfTest
         });
         await Check("join-lines", () =>
         {
-            var lines = new List<LyricLine>
-            {
-                new(0, "A"), new(4, "B"), new(8, "C"), new(12, ""), new(16, "D"), new(20, "E"), new(24, "F"),
-            };
-            var on = new Settings { JoinFastLines = true, JoinSeparator = "-", PauseText = "♪" };
-            var off = new Settings { JoinFastLines = false, PauseText = "♪" };
+            static List<LyricLine> Song(double step) => new[] { "A", "B", "C", "", "D", "E", "F" }
+                .Select((text, i) => new LyricLine(i * step, text)).ToList();
+            var lines = Song(2);
+            var slow = Song(4);
+            var on = new Settings { UpdateInterval = 4, StatusFormat = "{line}", JoinFastLines = true, JoinSeparator = "-", PauseText = "♪" };
+            var off = new Settings { UpdateInterval = 4, JoinFastLines = false, PauseText = "♪" };
             string[] expected = ["A - B", "A - B", "C", "♪", "D - E", "D - E", "F"];
             for (var i = 0; i < lines.Count; i++)
             {
@@ -44,7 +44,18 @@ public static class SelfTest
                 var alone = lines[i].Text.Length == 0 ? "♪" : lines[i].Text;
                 if (Engine.LineFor(lines, i, off) != alone)
                     throw new Exception($"line {i} should stay alone when the option is off");
+                if (Engine.LineFor(slow, i, on) != alone)
+                    throw new Exception($"slow line {i} should stay alone");
             }
+            List<LyricLine> gap = [new(0, "A"), new(2, "B"), new(30, "C")];
+            if (Engine.GroupFor(gap, 0, on) != (0, 0))
+                throw new Exception("a pair shouldn't hang through a long gap");
+            var crowded = new Settings { UpdateInterval = 4, JoinFastLines = true, StatusFormat = new string('x', 125) + "{line}" };
+            if (Engine.GroupFor(lines, 0, crowded) != (0, 0))
+                throw new Exception("a pair over 128 characters should be split");
+            var quick = Song(1);
+            if (Engine.LineFor(quick, 0, on) != "A - B - C" || Engine.GroupFor(quick, 5, on) != (4, 6))
+                throw new Exception("very fast lines should be joined in threes");
             var blank = new Settings { StatusFormat = "♫ {line}", PauseText = "" };
             var song = new Playback("x", "Title", "Artist", null, 0, 1000, true, DateTime.UtcNow);
             if (Engine.StatusText(blank, song, Engine.LineFor(lines, 3, blank), true) != "")
@@ -139,7 +150,25 @@ public static class SelfTest
                 throw new Exception("LRC timestamps parsed wrong");
             if (!LrclibLyrics.IsInstrumentalVersion("Song - Instrumental") || LrclibLyrics.IsInstrumentalVersion("Song"))
                 throw new Exception("Instrumental detection failed");
-            return Task.FromResult("LRC parser OK");
+
+            var pauseLines = new List<LyricLine> { new(0, "Hello"), new(5, ""), new(7, "World"), new(15, "") };
+            if (!Engine.ShouldSkipPause(pauseLines, 1, 5.0, 18.0, 4.0))
+                throw new Exception("short instrumental gap should be skipped");
+            if (Engine.ShouldSkipPause(pauseLines, 1, 5.0, 18.0, 1.5))
+                throw new Exception("long enough instrumental gap should be shown");
+            if (!Engine.ShouldSkipPause(pauseLines, 3, 15.0, 17.5, 4.0))
+                throw new Exception("short outro gap should be skipped");
+
+            var pausedSet = new Settings { PausedText = "{title} - {artist} (paused)" };
+            var track = new Playback("1", "Track", "Artist", null, 0, 10000, false, DateTime.UtcNow);
+            if (Engine.PausedStatusText(pausedSet, track) != "Track - Artist (paused)")
+                throw new Exception("paused template placeholders failed");
+
+            var emojiEdge = new string('a', 126) + "🎵";
+            if (DiscordClient.Clip(emojiEdge).Length > 128)
+                throw new Exception("surrogate pair split on clip");
+
+            return Task.FromResult("LRC parser, pause debounce and status clip OK");
         });
         await Check("webview2", () => Task.FromResult(CoreWebView2Environment.GetAvailableBrowserVersionString()));
         await Check("window", async () =>

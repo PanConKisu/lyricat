@@ -74,6 +74,7 @@ public partial class MainWindow : Window
             (FontFamily)FindResource("DisplayFont"),
             () => CurrentSettings().PauseText is { Length: > 0 } p && !string.IsNullOrWhiteSpace(p) ? p : "♪");
         _carousel.SetSong([], "Waiting for music");
+        StartExtras();
 
         BuildSecretFields();
         LoadSettingsIntoForm();
@@ -319,6 +320,7 @@ public partial class MainWindow : Window
                 break;
 
             case TrackEvent t:
+                OnNewTrack(t.Playback);
                 _beats.SetTempo(null);
                 _energy = null;
                 ShowFeatures(TrackFeatures.Unknown);
@@ -328,6 +330,7 @@ public partial class MainWindow : Window
                 ShowPlayback(t.Playback);
                 _songLines = t.Lines;
                 _showingPaused = false;
+                LyricsSource.Text = t.Source is { Length: > 0 } src ? $"via {src}" : "";
                 _carousel.SetSong(t.Lines, CurrentSettings().NoLyricsText);
                 break;
 
@@ -366,7 +369,8 @@ public partial class MainWindow : Window
                 _progressTimer.Stop();
                 _showingPaused = true;
                 _carousel.SetSong([], "Paused");
-                DiscordStatus.Text = string.IsNullOrWhiteSpace(_settings.PausedText) ? "(your usual status)" : _settings.PausedText;
+                var pausedPreview = Engine.PausedStatusText(_settings, _playback);
+                DiscordStatus.Text = string.IsNullOrWhiteSpace(pausedPreview) ? "(your usual status)" : DiscordClient.Clip(pausedPreview);
                 break;
 
             case FeaturesEvent f:
@@ -388,6 +392,7 @@ public partial class MainWindow : Window
                 SetRunning(false);
                 _beats.SetTempo(null);
                 _energy = null;
+                LyricsSource.Text = "";
                 ShowFeatures(TrackFeatures.Unknown);
                 if (stopped.Error is not null)
                 {
@@ -419,33 +424,48 @@ public partial class MainWindow : Window
             + (Stats.WasReset ? "  (the stats file was modified or moved, so the count started over)" : "");
     }
 
+    void OpenTrack_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_playback is { HasId: true } p)
+        {
+            var host = string.Join(".", "open", "spotify", "com");
+            Open($"https://{host}/track/{Uri.EscapeDataString(p.Id)}");
+        }
+    }
+
     void ShowPlayback(Playback p)
     {
         _playback = p;
         SongTitle.Text = p.Title;
         SongArtist.Text = p.Artist;
+        CoverBox.Cursor = SongTitle.Cursor = p.HasId ? Cursors.Hand : Cursors.Arrow;
+        CoverBox.ToolTip = SongTitle.ToolTip = p.HasId ? "Open in Spotify" : null;
         TimeTotal.Text = Format(p.DurationMs / 1000.0);
         var cover = p.Cover ?? (object?)p.CoverUrl;
         if (!Equals(cover, _cover))
         {
             _cover = cover;
             Cover.Background = null;
+            _coverImage = null; if (cover is null) ApplyCoverColors();
             CoverPlaceholder.Visibility = Visibility.Visible;
             void Show(BitmapImage img)
             {
                 if (!Equals(cover, _cover)) return;
                 Cover.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
                 CoverPlaceholder.Visibility = Visibility.Collapsed;
+                _coverImage = img; ApplyCoverColors();
             }
             if (p.Cover is { } picture) LoadImage(() => Task.FromResult(picture), Show);
             else if (p.CoverUrl is { } url) LoadImage(url, Show);
         }
+        PlayButton.Content = p.IsPlaying ? "\uE769" : "\uE768"; if (p.IsPlaying) UpdateNap();
         if (p.IsPlaying) _progressTimer.Start(); else _progressTimer.Stop();
         UpdateProgress();
     }
 
     void UpdateProgress()
     {
+        if (_seeking) return;
         if (_playback is not { } p || p.DurationMs <= 0) return;
         var pos = Math.Min(p.PositionAt(DateTime.UtcNow), p.DurationMs / 1000.0);
         ProgressScale.ScaleX = pos * 1000 / p.DurationMs;
@@ -973,6 +993,7 @@ public partial class MainWindow : Window
         StopOn429.IsChecked = _settings.StopOnRateLimit;
         CheckUpdates.IsChecked = _settings.CheckUpdates;
         JoinLines.IsChecked = _settings.JoinFastLines;
+        CoverColors.IsChecked = _settings.CoverColors;
         SeparatorBox.Text = _settings.JoinSeparator;
         (_settings.Mascot == Mascots.Dracani ? MascotDracani : MascotConcept).IsChecked = true;
         EarsDance.IsChecked = _settings.EarsDance;
@@ -1072,6 +1093,7 @@ public partial class MainWindow : Window
             _settings.EarsDance = EarsDance.IsChecked == true;
             _settings.MaxDanceBpm = MaxBpmSlider.Value;
             _settings.ReduceMotion = ReduceMotion.IsChecked == true;
+            _settings.CoverColors = CoverColors.IsChecked == true;
             _settings.FallbackLrclib = FallbackLrclib.IsChecked == true;
             _settings.ShareOnStartup = ShareOnStartup.IsChecked == true;
         }
@@ -1079,6 +1101,7 @@ public partial class MainWindow : Window
         ShowMascot(_settings.Mascot);
         UpdatePulse();
         ShowSeparator();
+        ApplyCoverColors();
         _saveTimer.Stop();
         _saveTimer.Start();
     }
@@ -1143,8 +1166,6 @@ public partial class MainWindow : Window
 
     double? _tempoAnchor;
 
-    // Nothing heard (Spotify playing on another device, or the audio capture failed):
-    // keep dancing at Spotify's tempo, just without knowing where the beats land.
     BeatGrid? TempoOnlyGrid()
     {
         if (_features.Tempo is not { } bpm || _playback is not { IsPlaying: true }) return null;
@@ -1165,8 +1186,6 @@ public partial class MainWindow : Window
         var lead = Math.Max(0.06, beat - now);
         FlickEars(lead, Math.Min(0.25, grid!.Period * 0.5));
 
-        // Ninu may dance at half (or double) speed, but the heart always beats at the song's real BPM:
-        // several heartbeats per dance beat, or one every few dance beats.
         var octaves = _features.Tempo is { } song ? Math.Clamp((int)Math.Round(Math.Log2(song * grid.Period / 60)), -2, 2) : 0;
         if (octaves < 0 && _heartSkip++ % (1 << -octaves) != 0) return;
         var pulses = 1 << Math.Max(0, octaves);
@@ -1225,12 +1244,18 @@ public partial class MainWindow : Window
 
     void FlickEars(double rise, double fall)
     {
+        if (Environment.TickCount64 < _petUntil || _sleeping) return;
         if (WindowState == WindowState.Minimized || PageNow.Visibility != Visibility.Visible) return;
-        Flick(EarBTurn, 9, 0, rise, fall);
-        Flick(EarATurn, -9, 0.03, rise, fall);
-        if (_energy is not >= DanceEnergy) return;
 
+        var style = PickStyle();
         var side = _beatCount++ % 2 == 0 ? 1 : -1;
+        if (style == DanceStyle.Calm && side < 0) return;
+
+        var ear = style == DanceStyle.Calm ? 4 : 9;
+        Flick(EarBTurn, ear, 0, rise, fall);
+        Flick(EarATurn, -ear, 0.03, rise, fall);
+        if (style != DanceStyle.Hype) return;
+
         Flick(HeadTilt, RotateTransform.AngleProperty, 3 * side, 0, rise, fall);
         Flick(HeadBob, TranslateTransform.YProperty, 3, 0, rise, fall);
         Flick(side > 0 ? PawLUp : PawRUp, TranslateTransform.YProperty, -4, 0.02, rise, fall);
@@ -1247,6 +1272,81 @@ public partial class MainWindow : Window
 
     static void Flick(RotateTransform ear, double angle, double delay, double rise, double fall) =>
         Flick(ear, RotateTransform.AngleProperty, angle, delay, rise, fall);
+
+    long _lastPet, _petUntil;
+
+    void Mascot_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        var now = Environment.TickCount64;
+        if (now - _lastPet < 250) return;
+        _lastPet = now;
+
+        Wake();
+        var mascot = (FrameworkElement)sender;
+        var reduce = ReduceMotionOn;
+        FloatHeart(mascot, reduce);
+        if (reduce) return;
+
+        if (mascot == DracaniRig) PetDracani(); else PetConcept();
+    }
+
+    void PetDracani()
+    {
+        _petUntil = Environment.TickCount64 + 900;
+
+        const int end = 800;
+        EarBTurn.BeginAnimation(RotateTransform.AngleProperty, Frames((12, 120), (-3, 270), (10, 420), (-2, 570), (0, end)));
+        EarATurn.BeginAnimation(RotateTransform.AngleProperty, Frames((-12, 150), (3, 300), (-10, 450), (2, 600), (0, end)));
+        HeadTilt.BeginAnimation(RotateTransform.AngleProperty, Frames((5, 220), (5, 560), (0, end)));
+        HeadBob.BeginAnimation(TranslateTransform.YProperty, Frames((2, 220), (2, 560), (0, end)));
+        PawLUp.BeginAnimation(TranslateTransform.YProperty, Frames((0, end)));
+        PawRUp.BeginAnimation(TranslateTransform.YProperty, Frames((-8, 180), (-3, 320), (-8, 460), (0, end)));
+    }
+
+    void PetConcept()
+    {
+        MascotHop.BeginAnimation(TranslateTransform.YProperty, Frames((-8, 160), (0, 340), (-3, 480), (0, 620)));
+        MascotTilt.BeginAnimation(RotateTransform.AngleProperty, Frames((-5, 160), (4, 360), (-2, 520), (0, 680)));
+    }
+
+    void FloatHeart(FrameworkElement mascot, bool reduce)
+    {
+        var heart = new TextBlock
+        {
+            Text = "♥", FontSize = 22,
+            Foreground = (Brush)FindResource(Random.Shared.Next(2) == 0 ? "Primary" : "Deep"),
+        };
+        var move = new TranslateTransform();
+        heart.RenderTransform = move;
+
+        var head = mascot.TransformToVisual(Guides).Transform(
+            new Point(mascot.ActualWidth * (0.4 + Random.Shared.NextDouble() * 0.2), mascot.ActualHeight * 0.25));
+        heart.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Canvas.SetLeft(heart, head.X - heart.DesiredSize.Width / 2);
+        Canvas.SetTop(heart, head.Y - heart.DesiredSize.Height / 2);
+        Guides.Children.Add(heart);
+
+        if (!reduce)
+        {
+            move.BeginAnimation(TranslateTransform.YProperty, Frames((-42, 900)));
+            move.BeginAnimation(TranslateTransform.XProperty, Frames((6, 250), (-5, 550), (3, 900)));
+        }
+
+        var fade = Frames((1, 100), (1, 450), (0, 900));
+        fade.Completed += (_, _) => Guides.Children.Remove(heart);
+        heart.Opacity = 0;
+        heart.BeginAnimation(OpacityProperty, fade);
+    }
+
+    static DoubleAnimationUsingKeyFrames Frames(params (double Value, int Ms)[] frames)
+    {
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        var animation = new DoubleAnimationUsingKeyFrames();
+        foreach (var (value, ms) in frames)
+            animation.KeyFrames.Add(new EasingDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), ease));
+        return animation;
+    }
 
     void SaveSettings()
     {
@@ -1279,9 +1379,11 @@ public partial class MainWindow : Window
             _settings.EarsDance = defaults.EarsDance;
             _settings.MaxDanceBpm = defaults.MaxDanceBpm;
             _settings.ReduceMotion = defaults.ReduceMotion;
+            _settings.CoverColors = defaults.CoverColors;
             _settings.ShareOnStartup = defaults.ShareOnStartup;
         }
         LoadSettingsIntoForm();
+        ApplyCoverColors();
         SaveSettings();
     }
 
@@ -1412,6 +1514,7 @@ public partial class MainWindow
             "this one just passed too", "this is the line playing now", "here comes the next one",
             "and one more after that", "a hidden line waiting below", "the last sample line",
         ];
+        LyricsSource.Text = "via Spotify";
         _carousel.SetSong(sample.Select((t, i) => new LyricLine(i * 3, t)).ToList(), "meow");
         _carousel.MoveTo(4, 4, 5);
         DiscordName.Text = "Kitty";

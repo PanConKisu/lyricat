@@ -182,6 +182,7 @@ public sealed class BeatListener : IDisposable
     double? _tempo;
 
     public BeatGrid? Grid => _grid;
+    public Loudness Mood { get; } = new();
 
     public void SetTempo(double? bpm)
     {
@@ -261,6 +262,7 @@ public sealed class BeatListener : IDisposable
         }
         var now = Now;
         tracker.Process(_mono.AsSpan(0, frames), now, _rate);
+        Mood.Add(_mono.AsSpan(0, frames), _rate);
 
         if (peak < 0.003) { if (_quietSince < 0) _quietSince = now; }
         else _quietSince = -1;
