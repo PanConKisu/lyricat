@@ -80,6 +80,9 @@ public sealed class DiscordClient(HttpClient http, string token)
         text = (text ?? "").Trim();
         if (text.Length == 0) return "";
         if (text.Length < 2) text = (text + "  ")[..2];
-        return text.Length <= limit ? text : text[..(limit - 1)] + "…";
+        if (text.Length <= limit) return text;
+        var cut = limit - 1;
+        if (cut > 0 && char.IsHighSurrogate(text[cut - 1])) cut--;
+        return text[..cut] + "…";
     }
 }

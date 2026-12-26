@@ -74,6 +74,7 @@ public sealed class Settings
     [JsonPropertyName("share_on_startup")] public bool ShareOnStartup { get; set; } = true;
     [JsonPropertyName("tray_hint_shown")] public bool TrayHintShown { get; set; }
     [JsonPropertyName("fallback_lrclib")] public bool FallbackLrclib { get; set; } = true;
+    [JsonPropertyName("cover_colors")] public bool CoverColors { get; set; }
     [JsonPropertyName("accepted_disclaimer")] public bool AcceptedDisclaimer { get; set; }
 
     public const double MinInterval = 1.0, MaxInterval = 10.0;

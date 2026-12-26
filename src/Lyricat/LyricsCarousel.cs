@@ -39,13 +39,15 @@ public sealed class LyricsCarousel
         _pauseText = pauseText;
         for (var i = 0; i < Slots; i++)
         {
-            _blocks[i] = new TextBlock
+            var block = new TextBlock
             {
                 FontFamily = font,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = new SolidColorBrush(muted),
             };
-            canvas.Children.Add(_blocks[i]);
+            ToolTipService.SetInitialShowDelay(block, 250);
+            _blocks[i] = block;
+            canvas.Children.Add(block);
         }
         canvas.SizeChanged += (_, _) =>
         {
@@ -100,12 +102,18 @@ public sealed class LyricsCarousel
         return Engine.IsInstrumental(_lines[i].Text) ? _pauseText() : _lines[i].Text;
     }
 
+    void SetSlotText(int slot, string text)
+    {
+        _blocks[slot].Text = text;
+        _blocks[slot].ToolTip = string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
     void Reset(bool fade = false)
     {
         for (var s = 0; s < Slots; s++)
         {
             _roles[s] = s - 2;
-            _blocks[s].Text = TextAt(_index + _roles[s]);
+            SetSlotText(s, TextAt(_index + _roles[s]));
             Apply(s, animate: false);
         }
         if (fade)
@@ -119,7 +127,7 @@ public sealed class LyricsCarousel
         {
             if (_roles[s] > -3) continue;
             _roles[s] = 3;
-            _blocks[s].Text = TextAt(_index + 3);
+            SetSlotText(s, TextAt(_index + 3));
             Apply(s, animate: false);
         }
 
