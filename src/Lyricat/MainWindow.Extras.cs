@@ -23,8 +23,18 @@ public partial class MainWindow
     void StartExtras()
     {
         _quietSince = Environment.TickCount64;
-        _napTimer.Tick += (_, _) => { UpdateNap(); if (_sleeping) FloatZ(); };
+        _napTimer.Tick += (_, _) => { UpdateNap(); if (_sleeping) FloatZ(); UpdatePlayButton(); };
         _napTimer.Start();
+    }
+
+    void ShowPlaying(bool playing) => PlayButton.Content = playing ? "\uE769" : "\uE768";
+
+    // While sharing, the engine says it. Otherwise nobody does, so Windows is asked.
+    async void UpdatePlayButton()
+    {
+        if (_demo || !IsVisible || _runTask is { IsCompleted: false }) return;
+        var playing = await _media.IsPlayingAsync();
+        if (_runTask is not { IsCompleted: false }) ShowPlaying(playing);
     }
 
     void OnNewTrack(Playback p)

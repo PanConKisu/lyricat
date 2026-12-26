@@ -14,7 +14,9 @@
 - An update-speed slider that tells you how risky your choice is: **Safe**, **Questionable** or **Dangerous!**
 - Your details are stored **encrypted in Windows Credential Manager**, never in plain text files.
 - When you stop it, your usual status comes back.
-- Ninu, the cat on top of the player, can dance to the beat of whatever you're listening to.
+- Mini player: previous, pause and next buttons, a timeline you can click, and Space to pause. Click the cover to open the song in Spotify.
+- Lyrics early or late in just one song? Adjust that song with **−** and **+**, and Lyricat remembers it.
+- Ninu, the cat on top of the player, can dance to the beat of whatever you're listening to. You can pet her, and she falls asleep when it's quiet.
 - Tempo, energy, danceability and speechiness of the current song, with a little heart beating at the song's BPM.
 - Can start with Windows and wait quietly in the tray, sharing your lyrics without opening anything.
 - Updates are verified with SHA256 before they're installed, and only when you click Update.
@@ -68,10 +70,10 @@ Then turn on **Sharing** (bottom left).
 | Emoji | *(empty)* | Emoji shown before your status |
 | When a song has no lyrics | `meow` | Also shown before the singing starts |
 | Instrumental parts | `♪` | Shown during the parts of a song without lyrics. Empty = blank status |
-| When Spotify is paused | *(empty)* | Empty = your usual status comes back |
-| Lyrics offset | `+0.3 s` | Fixes lyrics running early or late |
+| When Spotify is paused | *(empty)* | Empty = your usual status comes back. Variables: `{title}`, `{artist}` |
+| Lyrics offset | `+0.3 s` | Fixes lyrics running early or late in every song (each song also has its own, in *Now playing*) |
 | Search extra lyrics on LRCLIB | On | Looks the song up on LRCLIB when Spotify has no synced lyrics for it |
-| Show two lines at once | Off | Sends lines in pairs as one status, joined by a separator (`-` by default) |
+| Join fast lines | Off | Lines that go by faster than your update speed are sent together, two or three at a time, joined by a separator (`-` by default) |
 | Stop if Discord rate-limits me | On | Stops at the first 429 |
 | Check for updates automatically | On | When Lyricat opens and every 6 hours; nothing installs without your click |
 | Start with Windows | Off | Opens Lyricat in the tray when you sign in |
@@ -79,6 +81,7 @@ Then turn on **Sharing** (bottom left).
 | Who peeks over the card | Ninu by Dracani | Ninu by Dracani or Ninu Concept |
 | Ninu dances to the music | On | Ninu by Dracani moves her ears to the beat, and her head and paws too on high-energy songs |
 | Fastest dance | `160 BPM` | Songs faster than this are danced at half speed (the BPM heart keeps the real tempo) |
+| Match the album cover | Off | The *Now playing* card takes its color from the cover |
 | Reduce motion | Off | Stops the BPM heart and the sliding bars (Ninu's dance has its own switch) |
 
 Settings save and apply instantly, even while it's running. They live in `%APPDATA%\Kiisum!\Lyricat`.

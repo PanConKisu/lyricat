@@ -18,7 +18,7 @@ public sealed record StoppedEvent(string? Error) : EngineEvent;
 public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer player)
 {
     static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(0.5);
-    static readonly TimeSpan TrackDebounce = TimeSpan.FromSeconds(1.2);
+    static readonly TimeSpan LyricsRetry = TimeSpan.FromSeconds(10);
 
     public event Action<EngineEvent>? Changed;
     void Emit(EngineEvent e) => Changed?.Invoke(e);
@@ -55,7 +55,7 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             var pausedShown = false;
             IReadOnlyList<LyricLine> lines = [];
             var nextAllowed = DateTime.MinValue;
-            var trackChangedAt = DateTime.MinValue;
+            var lyricsRetryAt = DateTime.MaxValue;
             var songChanges = 0;
             var songSeconds = 0.0;
             var lastTick = DateTime.UtcNow;
@@ -108,9 +108,9 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                                 Log($"{e.Message}; waiting.");
                                 nextAllowed = DateTime.UtcNow.AddSeconds(Math.Max(e.RetryAfter, s.UpdateInterval));
                             }
-                            catch (HttpRequestException e)
+                            catch (Exception e) when (IsNetwork(e, ct))
                             {
-                                Log($"Network: {e.Message}");
+                                Log($"Network: {Explain(e, "Discord")}");
                                 nextAllowed = DateTime.UtcNow.AddSeconds(3);
                             }
                         }
@@ -126,31 +126,52 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                 }
 
                 lastPlayback = playback;
-                if (playback.Id != trackId)
+                var newTrack = playback.Id != trackId;
+                if (newTrack || DateTime.UtcNow >= lyricsRetryAt)
                 {
-                    trackId = playback.Id;
-                    trackChangedAt = DateTime.UtcNow;
+                    if (newTrack)
+                    {
+                        trackId = playback.Id;
+                        songChanges = 0;
+                        songSeconds = 0;
+                    }
                     lastLineKey = null;
-                    songChanges = 0;
-                    songSeconds = 0;
+                    lyricsRetryAt = DateTime.MaxValue;
+                    lines = [];
                     var source = "Spotify";
-                    lines = playback.HasId ? await lyrics.GetAsync(playback.Id, spDc, Log, ct) : Array.Empty<LyricLine>();
+                    try
+                    {
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        limit.CancelAfter(LyricsRetry);
+                        if (playback.HasId) lines = await lyrics.GetAsync(playback.Id, spDc, Log, limit.Token);
+                    }
+                    catch (Exception e) when (IsNetwork(e, ct) || e is System.Text.Json.JsonException)
+                    {
+                        Log($"Couldn't get the lyrics, trying again soon: {Explain(e, "Spotify")}");
+                        lyricsRetryAt = DateTime.UtcNow + LyricsRetry;
+                    }
                     if (lines.Count == 0 && settings().FallbackLrclib)
                     {
                         lines = await lrclib.GetAsync(playback, Log, ct);
                         if (lines.Count > 0) source = "LRCLIB";
                     }
-                    Log(lines.Count > 0
-                        ? $"♫ {playback.Title} — {playback.Artist} ({lines.Count} lines via {source})"
-                        : $"♫ {playback.Title} — {playback.Artist} (no synced lyrics)");
-                    Emit(new TrackEvent(playback, lines, lines.Count > 0 ? source : null));
+                    if (lines.Count > 0) lyricsRetryAt = DateTime.MaxValue;
+                    var failed = lyricsRetryAt != DateTime.MaxValue;
+                    if (!failed)
+                        Log(lines.Count > 0
+                            ? $"♫ {playback.Title} — {playback.Artist} ({lines.Count} lines via {source})"
+                            : $"♫ {playback.Title} — {playback.Artist} (no synced lyrics)");
+                    if (newTrack || lines.Count > 0) Emit(new TrackEvent(playback, lines, lines.Count > 0 ? source : null));
 
-                    var features = TrackFeatures.Unknown;
-                    try { if (playback.HasId) features = await lyrics.GetFeaturesAsync(playback.Id, spDc, ct); }
-                    catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException) { }
-                    if (features.Tempo is { } bpm)
-                        Log($"Tempo: {bpm:0} BPM" + (features.Energy is { } en ? $", energy {en:0.00}" : ""));
-                    Emit(new FeaturesEvent(features));
+                    if (!failed)
+                    {
+                        var features = TrackFeatures.Unknown;
+                        try { if (playback.HasId) features = await lyrics.GetFeaturesAsync(playback.Id, spDc, ct); }
+                        catch (Exception ex) when (IsNetwork(ex, ct) || ex is System.Text.Json.JsonException) { }
+                        if (features.Tempo is { } bpm)
+                            Log($"Tempo: {bpm:0} BPM" + (features.Energy is { } en ? $", energy {en:0.00}" : ""));
+                        Emit(new FeaturesEvent(features));
+                    }
                 }
 
                 var songPos = playback.PositionAt(DateTime.UtcNow) + s.LyricsOffset + SongOffsets.Get(playback);
@@ -170,8 +191,7 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                     && lastSent is not null
                     && ShouldSkipPause(lines, index, songPos, playback.DurationMs / 1000.0, s.UpdateInterval);
 
-                var debounced = lastSent is not null && DateTime.UtcNow - trackChangedAt < TrackDebounce;
-                if (!debounced && !skipShortPause && text != lastSent && DateTime.UtcNow >= nextAllowed)
+                if (!skipShortPause && text != lastSent && DateTime.UtcNow >= nextAllowed)
                 {
                     try
                     {
@@ -188,9 +208,11 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                         Log($"{e.Message}; waiting.");
                         nextAllowed = DateTime.UtcNow.AddSeconds(Math.Max(e.RetryAfter, s.UpdateInterval));
                     }
-                    catch (HttpRequestException e)
+                    catch (Exception e) when (IsNetwork(e, ct))
                     {
-                        Log($"Network: {e.Message}");
+                        Log($"Network: {Explain(e, "Discord")}");
+                        // Discord may have received it even though its answer never came.
+                        sentAnything = true;
                         nextAllowed = DateTime.UtcNow.AddSeconds(3);
                     }
                 }
@@ -206,6 +228,10 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
         catch (Exception e) when (e is SpotifyAuthException or DiscordAuthException)
         {
             error = e.Message;
+        }
+        catch (Exception e) when (IsNetwork(e, ct))
+        {
+            error = $"Couldn't connect: {Explain(e, "The server")}";
         }
         catch (Exception e)
         {
@@ -226,6 +252,13 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
             Emit(new StoppedEvent(error));
         }
     }
+
+    // HttpClient reports a timeout as a cancellation, so it only counts as one when nobody pressed stop.
+    static bool IsNetwork(Exception e, CancellationToken ct) =>
+        !ct.IsCancellationRequested && e is (HttpRequestException or OperationCanceledException);
+
+    static string Explain(Exception e, string service) =>
+        e is OperationCanceledException ? $"{service} took too long to answer." : e.Message;
 
     static Task PausedAsync(DiscordClient discord, Settings s, Playback? p, JsonNode? original, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(s.PausedText)

@@ -96,7 +96,7 @@ public sealed class SpotifyLyrics(HttpClient http, Dispatcher ui, Func<IntPtr> h
             web.Navigate(wantSearch ? "https://open.spotify.com/search/hello/tracks" : "https://open.spotify.com/");
             string tokenJson;
             try { tokenJson = await tokenTcs.Task.WaitAsync(TimeSpan.FromSeconds(30)); }
-            catch (TimeoutException) { throw new SpotifyAuthException("Couldn't reach Spotify's web player (timeout)."); }
+            catch (TimeoutException) { throw new HttpRequestException("Couldn't reach Spotify's web player (timeout)."); }
             string? clientJson = null;
             try { clientJson = await clientTcs.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
             catch (TimeoutException) { }

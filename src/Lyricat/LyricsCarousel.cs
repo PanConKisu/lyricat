@@ -143,10 +143,10 @@ public sealed class LyricsCarousel
     {
         var block = _blocks[slot];
         var role = _roles[slot];
-        var partner = role != 0 && Math.Abs(role) == 1 && Highlighted(role);
+        var partner = Math.Abs(role) is 1 or 2 && Highlighted(role);
         block.FontWeight = role == 0 || partner ? FontWeights.SemiBold : FontWeights.Normal;
         var color = role == 0 || partner ? _deep : _muted;
-        var size = partner ? 19 : SizeOf(role);
+        var size = partner ? Math.Abs(role) == 1 ? 19 : 17 : SizeOf(role);
         var opacity = partner ? 1 : OpacityOf(role);
 
         if (!animate)

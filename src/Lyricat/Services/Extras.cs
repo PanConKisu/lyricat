@@ -80,6 +80,17 @@ public sealed class MediaControls
     public Task PreviousAsync() => RunAsync(async s => await s.TrySkipPreviousAsync());
     public Task SeekAsync(TimeSpan to) => RunAsync(async s => await s.TryChangePlaybackPositionAsync(to.Ticks));
 
+    public async Task<bool> IsPlayingAsync()
+    {
+        var playing = false;
+        await RunAsync(s =>
+        {
+            playing = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            return Task.CompletedTask;
+        });
+        return playing;
+    }
+
     async Task RunAsync(Func<GlobalSystemMediaTransportControlsSession, Task> command)
     {
         try

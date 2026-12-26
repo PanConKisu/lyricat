@@ -94,7 +94,7 @@
                 <Path Style="{StaticResource PawPrint}" Width="18" Canvas.Left="12" Canvas.Top="300"><Path.RenderTransform><RotateTransform Angle="-35" /></Path.RenderTransform></Path>
             </Canvas>
 
-            <Grid Background="Transparent" MouseLeftButtonDown="DragArea_MouseDown">
+            <Grid Background="Transparent" Panel.ZIndex="1" MouseLeftButtonDown="DragArea_MouseDown">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,8,0" VerticalAlignment="Top">
                     <Button Style="{StaticResource IconButton}" Content="&#xE921;" Click="Minimize_Click" ToolTip="Minimize" />
                     <Button Style="{StaticResource CloseButton}" Content="&#xE8BB;" Click="Close_Click" ToolTip="Close" Margin="4,0,0,0" />
@@ -448,7 +448,7 @@
                             <CheckBox x:Name="JoinLines" Style="{StaticResource Switch}"
                                       Checked="Setting_Changed" Unchecked="Setting_Changed">
                                 <StackPanel>
-                                    <TextBlock Text="Show two lines at once" FontSize="13" FontWeight="SemiBold" />
+                                    <TextBlock Text="Join fast lines" FontSize="13" FontWeight="SemiBold" />
                                     <TextBlock FontSize="11" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
                                                Text='Lines too short for your update speed are sent together with the next one, like "line one - line two". Great for fast songs.' />
                                 </StackPanel>

@@ -164,8 +164,8 @@ public static class SelfTest
             if (Engine.PausedStatusText(pausedSet, track) != "Track - Artist (paused)")
                 throw new Exception("paused template placeholders failed");
 
-            var emojiEdge = new string('a', 126) + "🎵";
-            if (DiscordClient.Clip(emojiEdge).Length > 128)
+            var emojiEdge = new string('a', 126) + "🎵 and more";
+            if (DiscordClient.Clip(emojiEdge) != new string('a', 126) + "…")
                 throw new Exception("surrogate pair split on clip");
 
             return Task.FromResult("LRC parser, pause debounce and status clip OK");

@@ -426,11 +426,7 @@ public partial class MainWindow : Window
 
     void OpenTrack_Click(object sender, MouseButtonEventArgs e)
     {
-        if (_playback is { HasId: true } p)
-        {
-            var host = string.Join(".", "open", "spotify", "com");
-            Open($"https://{host}/track/{Uri.EscapeDataString(p.Id)}");
-        }
+        if (_playback is { HasId: true } p) Open($"https://open.spotify.com/track/{Uri.EscapeDataString(p.Id)}");
     }
 
     void ShowPlayback(Playback p)
@@ -458,7 +454,8 @@ public partial class MainWindow : Window
             if (p.Cover is { } picture) LoadImage(() => Task.FromResult(picture), Show);
             else if (p.CoverUrl is { } url) LoadImage(url, Show);
         }
-        PlayButton.Content = p.IsPlaying ? "\uE769" : "\uE768"; if (p.IsPlaying) UpdateNap();
+        ShowPlaying(p.IsPlaying);
+        if (p.IsPlaying) UpdateNap();
         if (p.IsPlaying) _progressTimer.Start(); else _progressTimer.Stop();
         UpdateProgress();
     }
@@ -1166,6 +1163,8 @@ public partial class MainWindow : Window
 
     double? _tempoAnchor;
 
+    // Nothing heard (Spotify playing on another device, or the audio capture failed):
+    // keep dancing at Spotify's tempo, just without knowing where the beats land.
     BeatGrid? TempoOnlyGrid()
     {
         if (_features.Tempo is not { } bpm || _playback is not { IsPlaying: true }) return null;
@@ -1186,6 +1185,8 @@ public partial class MainWindow : Window
         var lead = Math.Max(0.06, beat - now);
         FlickEars(lead, Math.Min(0.25, grid!.Period * 0.5));
 
+        // Ninu may dance at half (or double) speed, but the heart always beats at the song's real BPM:
+        // several heartbeats per dance beat, or one every few dance beats.
         var octaves = _features.Tempo is { } song ? Math.Clamp((int)Math.Round(Math.Log2(song * grid.Period / 60)), -2, 2) : 0;
         if (octaves < 0 && _heartSkip++ % (1 << -octaves) != 0) return;
         var pulses = 1 << Math.Max(0, octaves);
