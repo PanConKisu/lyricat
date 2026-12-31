@@ -66,6 +66,19 @@ public static class SelfTest
                 throw new Exception("blank text should stay blank");
             return Task.FromResult("pairs OK, blank instrumentals OK");
         });
+        await Check("extras", () =>
+        {
+            List<LyricLine> lines = [new(1, "hello"), new(20, "world")];
+            if (Karaoke.At(lines, 0).Index != -1 || Karaoke.At(lines, 5) != (0, 1) || Karaoke.At(lines, 20) != (1, 0))
+                throw new Exception("karaoke timing is off");
+            if (Seasons.ParticleFor(new DateTime(2026, 12, 31)) != Particle.Snow || Seasons.ParticleFor(new DateTime(2026, 10, 31)) != Particle.Bats)
+                throw new Exception("wrong season");
+            if (!LyricsPicker.PreferSecond([], lines) || LyricsPicker.PreferSecond(lines, lines))
+                throw new Exception("wrong lyrics source picked");
+            if (Karaoke.Split("Down Down (Down)") != ("Down Down", "Down") || Karaoke.Split("(oh no)") != ("oh no", ""))
+                throw new Exception("backing vocals split wrong");
+            return Task.FromResult("karaoke, seasons, lyrics pick OK");
+        });
         await Check("song-match", () =>
         {
             LocalTrack Local(string title, string artist, string album, int ms) => new(title, artist, album, 0, ms, true, DateTime.UtcNow);

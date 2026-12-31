@@ -73,12 +73,13 @@ public partial class MainWindow : Window
             ((SolidColorBrush)FindResource("Muted")).Color,
             (FontFamily)FindResource("DisplayFont"),
             () => CurrentSettings().PauseText is { Length: > 0 } p && !string.IsNullOrWhiteSpace(p) ? p : "♪");
-        _carousel.SetSong([], "Waiting for music");
+        _carousel.SetSong([], "Waiting for music :3");
         StartExtras();
 
         BuildSecretFields();
         LoadSettingsIntoForm();
         _loading = false;
+        StartEffects();
 
         _progressTimer.Tick += (_, _) => UpdateProgress();
         _beatTimer.Tick += (_, _) => BeatTick();
@@ -226,6 +227,7 @@ public partial class MainWindow : Window
             return;
         }
         _beats.Stop();
+        SongMap.Save();
         if (_runTask is null || _runTask.IsCompleted || _closing) return;
         e.Cancel = true;
         _closing = true;
@@ -332,6 +334,7 @@ public partial class MainWindow : Window
                 _showingPaused = false;
                 LyricsSource.Text = t.Source is { Length: > 0 } src ? $"via {src}" : "";
                 _carousel.SetSong(t.Lines, CurrentSettings().NoLyricsText);
+                OnTrackEffects(t);
                 break;
 
             case PlaybackEvent p:
@@ -386,17 +389,21 @@ public partial class MainWindow : Window
 
             case LogEvent log:
                 AppendLog(log.Message);
+                ReactToLog(log.Message);
                 break;
 
             case StoppedEvent stopped:
                 SetRunning(false);
                 _beats.SetTempo(null);
+                _songLines = [];
+                ApplyEffects();
                 _energy = null;
                 LyricsSource.Text = "";
                 ShowFeatures(TrackFeatures.Unknown);
                 if (stopped.Error is not null)
                 {
                     AppendLog(stopped.Error);
+                    ReactToLog(stopped.Error);
                     if (_closing) break;
                     if (IsVisible) MessageBox.Show(this, stopped.Error, "Lyricat", MessageBoxButton.OK, MessageBoxImage.Warning);
                     else _tray.Tell("Lyricat stopped sharing", stopped.Error);
@@ -443,18 +450,21 @@ public partial class MainWindow : Window
             _cover = cover;
             Cover.Background = null;
             _coverImage = null; if (cover is null) ApplyCoverColors();
+            _backdrop.Source = null;
             CoverPlaceholder.Visibility = Visibility.Visible;
             void Show(BitmapImage img)
             {
                 if (!Equals(cover, _cover)) return;
-                Cover.Background = new ImageBrush(img) { Stretch = Stretch.UniformToFill };
+                var art = CoverArt.Trim(img);
+                Cover.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
                 CoverPlaceholder.Visibility = Visibility.Collapsed;
-                _coverImage = img; ApplyCoverColors();
+                _coverImage = art; ApplyCoverColors(); OnCoverShown();
             }
             if (p.Cover is { } picture) LoadImage(() => Task.FromResult(picture), Show);
             else if (p.CoverUrl is { } url) LoadImage(url, Show);
         }
         ShowPlaying(p.IsPlaying);
+        SpinVinyl();
         if (p.IsPlaying) UpdateNap();
         if (p.IsPlaying) _progressTimer.Start(); else _progressTimer.Stop();
         UpdateProgress();
@@ -1154,7 +1164,8 @@ public partial class MainWindow : Window
     {
         bool want;
         lock (_settingsLock)
-            want = !_demo && _settings.Mascot == Mascots.Dracani && _settings.EarsDance && IsVisible && WindowState != WindowState.Minimized;
+            want = !_demo && (_settings.Mascot == Mascots.Dracani && _settings.EarsDance || _settings.Visualizer || _settings.BeatGlow || _settings.Aurora)
+                && IsVisible && WindowState != WindowState.Minimized;
         if (want == _beatTimer.IsEnabled) return;
         if (want) { _clock.Reset(); _beats.Start(); _beatTimer.Start(); }
         else { _beats.Stop(); _beatTimer.Stop(); }
@@ -1178,21 +1189,26 @@ public partial class MainWindow : Window
 
     void BeatTick()
     {
+        // Paused: stop right away, whatever the last beat grid says.
+        if (_runTask is { IsCompleted: false } && _playback is { IsPlaying: false }) { _clock.Reset(); return; }
+        RecordSong();
         var grid = _beats.Grid ?? TempoOnlyGrid();
         var now = BeatListener.Now;
         var rise = grid is null ? 0 : Math.Min(0.21, grid.Period * 0.4);
         if (_clock.Tick(now, grid, rise + 0.008, OutputLatency) is not { } beat) return;
         var lead = Math.Max(0.06, beat - now);
-        FlickEars(lead, Math.Min(0.25, grid!.Period * 0.5));
+        var s = CurrentSettings();
+        if (s.EarsDance && s.Mascot == Mascots.Dracani) FlickEars(lead, Math.Min(0.25, grid!.Period * 0.5));
+        OnBeat(lead);
 
         // Ninu may dance at half (or double) speed, but the heart always beats at the song's real BPM:
         // several heartbeats per dance beat, or one every few dance beats.
-        var octaves = _features.Tempo is { } song ? Math.Clamp((int)Math.Round(Math.Log2(song * grid.Period / 60)), -2, 2) : 0;
+        var octaves = _features.Tempo is { } song ? Math.Clamp((int)Math.Round(Math.Log2(song * grid!.Period / 60)), -2, 2) : 0;
         if (octaves < 0 && _heartSkip++ % (1 << -octaves) != 0) return;
         var pulses = 1 << Math.Max(0, octaves);
         for (var i = 0; i < pulses; i++)
         {
-            var delay = lead + i * grid.Period / pulses - 0.08;
+            var delay = lead + i * grid!.Period / pulses - 0.08;
             Task.Delay(TimeSpan.FromSeconds(Math.Max(0, delay))).ContinueWith(_ => Dispatcher.BeginInvoke(PulseHeart));
         }
     }
@@ -1315,7 +1331,7 @@ public partial class MainWindow : Window
     {
         var heart = new TextBlock
         {
-            Text = "♥", FontSize = 22,
+            Text = Seasons.PetSymbol(DateTime.Now), FontSize = 22,
             Foreground = (Brush)FindResource(Random.Shared.Next(2) == 0 ? "Primary" : "Deep"),
         };
         var move = new TranslateTransform();
@@ -1381,9 +1397,11 @@ public partial class MainWindow : Window
             _settings.MaxDanceBpm = defaults.MaxDanceBpm;
             _settings.ReduceMotion = defaults.ReduceMotion;
             _settings.CoverColors = defaults.CoverColors;
+            _settings.CopyExtras(defaults);
             _settings.ShareOnStartup = defaults.ShareOnStartup;
         }
         LoadSettingsIntoForm();
+        ResetEffects();
         ApplyCoverColors();
         SaveSettings();
     }

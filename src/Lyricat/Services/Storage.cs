@@ -75,6 +75,17 @@ public sealed class Settings
     [JsonPropertyName("tray_hint_shown")] public bool TrayHintShown { get; set; }
     [JsonPropertyName("fallback_lrclib")] public bool FallbackLrclib { get; set; } = true;
     [JsonPropertyName("cover_colors")] public bool CoverColors { get; set; }
+    [JsonPropertyName("karaoke")] public bool Karaoke { get; set; }
+    [JsonPropertyName("visualizer")] public bool Visualizer { get; set; }
+    [JsonPropertyName("beat_glow")] public bool BeatGlow { get; set; }
+    [JsonPropertyName("vinyl")] public bool Vinyl { get; set; }
+    [JsonPropertyName("cover_backdrop")] public bool CoverBackdrop { get; set; }
+    [JsonPropertyName("aurora")] public bool Aurora { get; set; }
+    [JsonPropertyName("particles")] public bool Particles { get; set; }
+    [JsonPropertyName("idle_life")] public bool IdleLife { get; set; } = true;
+    [JsonPropertyName("reactions")] public bool Reactions { get; set; } = true;
+    [JsonPropertyName("transitions")] public bool Transitions { get; set; } = true;
+    [JsonPropertyName("new_year_show")] public bool NewYearShow { get; set; } = true;
     [JsonPropertyName("accepted_disclaimer")] public bool AcceptedDisclaimer { get; set; }
 
     public const double MinInterval = 1.0, MaxInterval = 10.0;
@@ -119,6 +130,21 @@ public sealed class Settings
         Emoji ??= ""; NoLyricsText ??= ""; PauseText ??= ""; PausedText ??= ""; JoinSeparator ??= "-"; SkippedVersion ??= "";
         if (Mascot is not (Mascots.Concept or Mascots.Dracani)) Mascot = Mascots.Dracani;
         return this;
+    }
+
+    public void CopyExtras(Settings from)
+    {
+        Karaoke = from.Karaoke;
+        Visualizer = from.Visualizer;
+        BeatGlow = from.BeatGlow;
+        Vinyl = from.Vinyl;
+        CoverBackdrop = from.CoverBackdrop;
+        Aurora = from.Aurora;
+        Particles = from.Particles;
+        IdleLife = from.IdleLife;
+        Reactions = from.Reactions;
+        Transitions = from.Transitions;
+        NewYearShow = from.NewYearShow;
     }
 
     public Settings Clone() => (Settings)MemberwiseClone();

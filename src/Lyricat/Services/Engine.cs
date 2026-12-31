@@ -150,10 +150,10 @@ public sealed class Engine(HttpClient http, SpotifyLyrics lyrics, ILocalPlayer p
                         Log($"Couldn't get the lyrics, trying again soon: {Explain(e, "Spotify")}");
                         lyricsRetryAt = DateTime.UtcNow + LyricsRetry;
                     }
-                    if (lines.Count == 0 && settings().FallbackLrclib)
+                    if (settings().FallbackLrclib && LyricsPicker.NeedsSecondOpinion(lines, playback.DurationMs))
                     {
-                        lines = await lrclib.GetAsync(playback, Log, ct);
-                        if (lines.Count > 0) source = "LRCLIB";
+                        var other = await lrclib.GetAsync(playback, Log, ct);
+                        if (LyricsPicker.PreferSecond(lines, other)) (lines, source) = (other, "LRCLIB");
                     }
                     if (lines.Count > 0) lyricsRetryAt = DateTime.MaxValue;
                     var failed = lyricsRetryAt != DateTime.MaxValue;

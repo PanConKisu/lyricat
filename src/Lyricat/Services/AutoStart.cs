@@ -5,6 +5,7 @@ namespace LyricsStatus.Services;
 public static class AutoStart
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     public const string Flag = "--startup";
 
     static string Command => $"\"{Environment.ProcessPath}\" {Flag}";
@@ -14,14 +15,29 @@ public static class AutoStart
         get
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue(Paths.AppName) is string;
+            return key?.GetValue(Paths.AppName) is string && !SwitchedOff;
+        }
+    }
+
+    // Windows marks an entry disabled in Task Manager with an odd first byte.
+    static bool SwitchedOff
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(ApprovedKey);
+            return key?.GetValue(Paths.AppName) is byte[] { Length: > 0 } state && (state[0] & 1) == 1;
         }
     }
 
     public static void Set(bool enabled)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (enabled) key.SetValue(Paths.AppName, Command);
+        if (enabled)
+        {
+            key.SetValue(Paths.AppName, Command);
+            using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true);
+            approved?.DeleteValue(Paths.AppName, throwOnMissingValue: false);
+        }
         else key.DeleteValue(Paths.AppName, throwOnMissingValue: false);
     }
 
