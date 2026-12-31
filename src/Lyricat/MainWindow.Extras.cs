@@ -44,11 +44,22 @@ public partial class MainWindow
         ShowOffsetForSong(p);
     }
 
+    static string SongKey(Playback p) => $"{p.Title}\n{p.Artist}";
+
+    void RecordSong()
+    {
+        if (_playback is { IsPlaying: true } p && _beats.Mood.Ready && BeatListener.Now - _beats.Mood.LastHeard < 0.3)
+            SongMap.Record(SongKey(p), p.PositionAt(DateTime.UtcNow), _beats.Mood.Level);
+    }
+
     DanceStyle PickStyle()
     {
         if (!_beats.Mood.Ready) return _style = _energy is >= DanceEnergy ? DanceStyle.Hype : DanceStyle.Groove;
 
         var level = _beats.Mood.Level;
+        // Heard this song before? Then get ready for what comes in the next second.
+        if (_playback is { } p && SongMap.Ahead(SongKey(p), p.PositionAt(DateTime.UtcNow), 1.2) is { } coming)
+            level = Math.Max(level, coming);
         var hypeAt = _energy is >= DanceEnergy ? 0.74 : 0.85;
         if (_style == DanceStyle.Hype) hypeAt -= 0.1;
         var calmAt = _style == DanceStyle.Calm ? 0.62 : 0.52;
@@ -138,11 +149,26 @@ public partial class MainWindow
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (e.Key != Key.Space || PageNow.Visibility != Visibility.Visible
+        if (SecretKeys(e)) { e.Handled = true; return; }
+        if (e.Key is not (Key.Space or Key.Left or Key.Right) || PageNow.Visibility != Visibility.Visible
             || DisclaimerOverlay.Visibility == Visibility.Visible
             || Keyboard.FocusedElement is TextBox or PasswordBox) return;
         e.Handled = true;
-        if (!e.IsRepeat) _ = _media.ToggleAsync();
+        if (e.Key == Key.Space) { if (!e.IsRepeat) _ = _media.ToggleAsync(); }
+        else Skip(e.Key == Key.Left ? -5 : 5);
+    }
+
+    async void Skip(double seconds)
+    {
+        if (CanSeek && _playback is { } p)
+        {
+            var now = DateTime.UtcNow;
+            var ms = (int)Math.Clamp((p.PositionAt(now) + seconds) * 1000, 0, p.DurationMs);
+            _playback = p with { ProgressMs = ms, FetchedAt = now };
+            UpdateProgress();
+            await _media.SeekAsync(TimeSpan.FromMilliseconds(ms));
+        }
+        else await _media.SeekByAsync(TimeSpan.FromSeconds(seconds));
     }
 
     bool CanSeek => _playback is { DurationMs: > 0 } && _runTask is { IsCompleted: false };

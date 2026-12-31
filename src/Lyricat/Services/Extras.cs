@@ -33,10 +33,10 @@ public sealed class Loudness
         var seconds = mono.Length / rate;
         Volatile.Write(ref _lastHeard, BeatListener.Now);
         _heard += seconds;
-        _short += (now - _short) * (1 - Math.Exp(-seconds / 1.5));
+        _short += (now - _short) * (1 - Math.Exp(-seconds / (now > _short ? 0.3 : 1.2)));
         _peak = Math.Max(_short, _peak * Math.Pow(0.5, seconds / 90));
         Volatile.Write(ref _level, _short / _peak);
-        _ready = _heard > 8;
+        _ready = _heard > 4;
     }
 }
 
@@ -79,6 +79,16 @@ public sealed class MediaControls
     public Task NextAsync() => RunAsync(async s => await s.TrySkipNextAsync());
     public Task PreviousAsync() => RunAsync(async s => await s.TrySkipPreviousAsync());
     public Task SeekAsync(TimeSpan to) => RunAsync(async s => await s.TryChangePlaybackPositionAsync(to.Ticks));
+
+    public Task SeekByAsync(TimeSpan by) => RunAsync(async s =>
+    {
+        var timeline = s.GetTimelineProperties();
+        var position = timeline.Position;
+        if (s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+            position += DateTimeOffset.UtcNow - timeline.LastUpdatedTime;
+        var target = position + by;
+        await s.TryChangePlaybackPositionAsync(Math.Max(0, target.Ticks));
+    });
 
     public async Task<bool> IsPlayingAsync()
     {

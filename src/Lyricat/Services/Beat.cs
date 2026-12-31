@@ -181,8 +181,51 @@ public sealed class BeatListener : IDisposable
     bool _wanted;
     double? _tempo;
 
-    public BeatGrid? Grid => _grid;
+    // With nothing playing Windows sends no audio at all, so an old grid has to expire by itself.
+    double _lastSound;
+    public BeatGrid? Grid => Now - Volatile.Read(ref _lastSound) < 0.35 ? _grid : null;
     public Loudness Mood { get; } = new();
+
+    public const int Bands = 24;
+    public volatile bool WantSpectrum;
+    readonly float[] _window = new float[1024];
+    volatile float[] _spectrum = new float[Bands];
+    double _spectrumAt;
+    double _loudest = -30;
+    static readonly float[] Silence = new float[Bands];
+    public float[] Spectrum => Now - Volatile.Read(ref _spectrumAt) < 0.15 ? _spectrum : Silence;
+
+    // Goertzel on the latest 1024 samples: enough for a few bars, far cheaper than a full FFT.
+    void Measure(ReadOnlySpan<float> mono)
+    {
+        var take = Math.Min(mono.Length, _window.Length);
+        Array.Copy(_window, take, _window, 0, _window.Length - take);
+        mono[^take..].CopyTo(_window.AsSpan(_window.Length - take));
+        if (Now - _spectrumAt < 0.03) return;
+
+        var levels = new float[Bands];
+        var decibels = new double[Bands];
+        for (var b = 0; b < Bands; b++)
+        {
+            var frequency = 60 * Math.Pow(8000.0 / 60, b / (Bands - 1.0));
+            var k = 2 * Math.Cos(2 * Math.PI * frequency / _rate);
+            double s1 = 0, s2 = 0;
+            for (var i = 0; i < _window.Length; i++)
+            {
+                var hann = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (_window.Length - 1));
+                var s0 = _window[i] * hann + k * s1 - s2;
+                s2 = s1; s1 = s0;
+            }
+            var magnitude = Math.Sqrt(Math.Max(0, s1 * s1 + s2 * s2 - k * s1 * s2)) / (_window.Length / 4);
+            decibels[b] = 20 * Math.Log10(magnitude + 1e-6) + b * 0.7;
+        }
+        // Measured against the loudest recent bar, which slowly comes down.
+        _loudest = Math.Max(-45, Math.Max(_loudest - 0.15, decibels.Max()));
+        for (var b = 0; b < Bands; b++)
+            levels[b] = (float)Math.Pow(Math.Clamp((decibels[b] - _loudest + 34) / 34, 0, 1), 1.6);
+        _spectrum = levels;
+        Volatile.Write(ref _spectrumAt, Now);
+    }
 
     public void SetTempo(double? bpm)
     {
@@ -263,9 +306,10 @@ public sealed class BeatListener : IDisposable
         var now = Now;
         tracker.Process(_mono.AsSpan(0, frames), now, _rate);
         Mood.Add(_mono.AsSpan(0, frames), _rate);
+        if (WantSpectrum) Measure(_mono.AsSpan(0, frames));
 
         if (peak < 0.003) { if (_quietSince < 0) _quietSince = now; }
-        else _quietSince = -1;
+        else { _quietSince = -1; Volatile.Write(ref _lastSound, now); }
         if (_quietSince >= 0 && now - _quietSince > 2) { tracker.Reset(); _grid = null; return; }
 
         _grid = tracker.Grid is { Confidence: > 0.25 } g ? g : null;
